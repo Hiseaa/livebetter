@@ -1,0 +1,326 @@
+'use strict';
+
+const paths = {
+  brand:'<path d="M5 15c6 0 10-4 14-10 0 8-3 13-10 13H5m0 1V8"/>',
+  home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm6 11v-7h6v7"/>',
+  dumbbell:'<path d="m6 18 12-12M4 12l8 8m0-16 8 8M3 15l6 6m6-18 6 6"/>',
+  bowl:'<path d="M3 12h18a7 7 0 0 1-7 7h-4a7 7 0 0 1-7-7Zm5 10h8M8 4c2 2-2 3 0 5m5-6c2 2-2 3 0 5m5-4c2 2-2 3 0 5"/>',
+  drop:'<path d="M12 3c-3 5-7 8-7 12a7 7 0 0 0 14 0c0-4-4-7-7-12Zm-3 13a3 3 0 0 0 3 3"/>',
+  chart:'<path d="M4 4v16h16M8 16v-4m4 4V9m4 7V6m4 10v-5"/>',
+  person:'<circle cx="12" cy="8" r="3"/><path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/>',
+  moon:'<path d="M20.8 14.1a9 9 0 0 1-10.9-10.9A9 9 0 1 0 20.8 14.1Z"/>',
+  close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+  edit:'<path d="m4 15-1 6 6-1L21 8l-5-5Zm10-10 5 5"/>',
+};
+function icon(key) {
+  return '<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[key]+'</svg>';
+}
+
+const titles = {today:'今天', workout:'训练', meals:'饮食', skin:'护肤', review:'周回顾'};
+const mealPlans = [
+  {slot:'早餐', name:'牛奶燕麦、蓝莓', note:'牛奶 200 ml · 燕麦 40 g · 蓝莓 50 g'},
+  {slot:'午餐', name:'食堂餐', note:'小碗米饭 · 两荤三素，份量可留空'},
+  {slot:'晚餐', name:'煎鳕鱼配蔬菜', note:'鳕鱼 · 西兰花 · 米饭'},
+];
+const routines = {am:['洁面','保湿','防晒'],pm:['洁面','保湿']};
+const weekNames = ['一','二','三','四','五','六','日'];
+const key = 'livebetter-prototype-v1';
+const screen = document.querySelector('#screen');
+const modal = document.querySelector('#modal');
+const modalContent = document.querySelector('#modal-content');
+let period = 'am';
+let selected = dateKey(new Date());
+let toastTimer;
+let records = {};
+let savingAvailable = true;
+try { records = JSON.parse(localStorage.getItem(key) || '{}') || {}; }
+catch { savingAvailable = false; }
+if (typeof records !== 'object' || Array.isArray(records)) records = {};
+
+function dateKey(date) {
+  return [date.getFullYear(), date.getMonth()+1, date.getDate()]
+    .map((part,index)=>String(part).padStart(index ? 2 : 4,'0')).join('-');
+}
+function parseDate(value) { return new Date(value+'T12:00:00'); }
+function week(value) {
+  const monday = parseDate(value);
+  monday.setDate(monday.getDate() - (monday.getDay()+6)%7);
+  return Array.from({length:7}, (_,index)=>{
+    const date = new Date(monday);
+    date.setDate(monday.getDate()+index);
+    return dateKey(date);
+  });
+}
+function shortDate(value) {
+  const date = parseDate(value);
+  return (date.getMonth()+1)+'月'+date.getDate()+'日';
+}
+function isoNow() { return dateKey(new Date()); }
+function fmtDate(value) {
+  return shortDate(value)+' · 周'+weekNames[(parseDate(value).getDay()+6)%7];
+}
+function currentPage() {
+  const page = location.hash.slice(1);
+  return Object.hasOwn(titles,page) ? page : 'today';
+}
+function day(value=selected) {
+  return records[value] || {workout:null, meals:{}, skin:{am:[],pm:[]}};
+}
+function change(update,message) {
+  const next = structuredClone(day());
+  update(next);
+  records[selected] = next;
+  try {
+    localStorage.setItem(key,JSON.stringify(records));
+    savingAvailable = true;
+  } catch {
+    savingAvailable = false;
+  }
+  render();
+  if (message || !savingAvailable) {
+    toast(savingAvailable ? message : '目前只能在本次打开期间保留记录。');
+  }
+}
+function toast(message) {
+  const node = document.querySelector('#toast');
+  node.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ node.textContent=''; },2600);
+}
+function escape(value) {
+  const escapes = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
+  return String(value ?? '').replace(/[&<>"']/g,character=>escapes[character]);
+}
+function btn(text,action,style='primary',symbol='',extra='') {
+  return '<button type="button" class="'+style+'" data-do="'+action+'" '+extra+'>'+
+    (symbol ? '<span class="icon">'+icon(symbol)+'</span>' : '')+text+'</button>';
+}
+function badge(text,variant='') {
+  return '<span class="tag '+variant+'">'+text+'</span>';
+}
+function titleIcon(symbol,theme='') {
+  return '<span class="title-icon '+theme+'">'+icon(symbol)+'</span>';
+}
+function unit(count,total) {
+  return '<div class="bar" aria-hidden="true"><span style="width:'+Math.min(100,Math.round(count/total*100))+'%"></span></div>';
+}
+function pageHeading(title,details) {
+  return '<h1 class="page-title">'+title+'</h1><p class="lead">'+details+'</p>';
+}
+function workoutLabel(value) {
+  if (value?.done) return badge('已完成','done');
+  if (value) return badge('进行中','live');
+  return badge('待开始');
+}
+function calendar() {
+  return '<div class="calendar"><div class="cal-heading">本周日历<small>'+shortDate(week(selected)[0])+'起</small></div><div class="cal-days">'+week(selected).map((date,index)=>
+    btn('<span>周'+weekNames[index]+'</span>'+parseDate(date).getDate(),'select-date','day','','data-date="'+date+'" aria-label="'+fmtDate(date)+'" aria-pressed="'+(date===selected)+'"')).join('')+'</div></div>';
+}
+function today() {
+  const current = day();
+  const meals = Object.keys(current.meals).length;
+  const skinSteps = current.skin.am.length+current.skin.pm.length;
+  const total = mealPlans.length+routines.am.length+routines.pm.length+1;
+  const complete = meals+skinSteps+Number(Boolean(current.workout?.done));
+  const intro = selected===isoNow() ? '把今天过好' : shortDate(selected)+'的记录';
+  return '<section class="hero"><div><p class="overline">'+fmtDate(selected)+'</p><h1>'+intro+'</h1><p>记录训练、三餐和早晚护肤。</p>'+
+    btn('快速记录','quick','primary','plus')+'</div><div class="hero-metric"><div class="ring" style="--progress:'+(complete/total*100)+'%"><strong>'+complete+'/'+total+'</strong></div><span>日程已完成</span></div></section>'+
+    calendar()+'<div class="section-head"><h2>日程概览</h2><a class="quiet" href="#review">'+icon('chart')+'周回顾</a></div>'+
+    '<div class="cards"><article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('dumbbell')+'训练</div>'+workoutLabel(current.workout)+'</div><div><h3>爬坡＋力量</h3><p>跑步机 · 高位下拉 · 低位划船</p></div><div class="mini-list"><div class="line"><span>已记录</span><strong>'+(current.workout?.sets.length||0)+' 组 · '+(current.workout?.cardio||0)+' 分钟</strong></div></div>'+
+    btn(current.workout?.done ? '查看训练记录' : current.workout ? '继续训练' : '开始训练','start-workout')+'</article>'+
+    '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('bowl','meals')+'饮食</div>'+badge(meals+'/3 餐',meals===3?'done':'')+'</div><div class="mini-list">'+mealPlans.map(plan=>'<div class="line"><span class="ellipsis">'+plan.slot+' · '+escape(current.meals[plan.slot]?.name||plan.name)+'</span>'+badge(current.meals[plan.slot]?'已记':'待确认',current.meals[plan.slot]?'done':'')+'</div>').join('')+'</div><a class="secondary" href="#meals">查看三餐</a></article>'+
+    '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('drop','skin')+'护肤</div>'+badge(skinSteps+'/5 步',skinSteps===5?'done':'')+'</div><div class="mini-list"><div class="line"><span>早间流程</span><strong>'+current.skin.am.length+'/3 步</strong></div><div class="line"><span>晚间流程</span><strong>'+current.skin.pm.length+'/2 步</strong></div></div><a class="secondary" href="#skin">查看护肤步骤</a></article></div>'+
+    '<div class="section-head"><h2>快速入口</h2></div><div class="quickbar">'+btn('记一组训练','add-set','quick','dumbbell')+btn('记一餐','pick-meal','quick','bowl')+btn('早间护肤','go-am','quick','sun')+btn('晚间护肤','go-pm','quick','moon')+'</div>';
+}
+function workout() {
+  const w = day().workout;
+  const list = w?.sets.length ? w.sets.map(set=>'<div class="line entry"><div><strong>'+escape(set.exercise)+'</strong><small>'+set.kg+' kg × '+set.reps+' 次</small></div>'+
+    (w.done ? badge('已记录','done') : btn('撤销','remove-set','quiet','','data-id="'+set.id+'"'))+'</div>').join('') : '<p>还没有记录力量组。</p>';
+  const controls = w && !w.done ?
+    btn('记一组','add-set','primary','plus')+btn(w.cardio ? '修改爬坡时长':'记录爬坡','cardio','secondary','clock')+btn('结束训练','finish-workout','secondary','check',w.sets.length||w.cardio?'':'disabled') :
+    w?.done ? btn('继续编辑本场','reopen-workout','secondary','edit') : btn('开始训练','start-workout','primary');
+  return pageHeading('训练',fmtDate(selected)+' · 爬坡＋力量')+
+    '<div class="content-grid"><section class="panel"><div class="line"><h2>训练记录</h2>'+workoutLabel(w)+'</div><div class="line entry"><div><strong>跑步机爬坡</strong><small>'+(w?.cardio ? w.cardio+' 分钟':'尚未记录')+'</small></div></div>'+list+'<div class="actions">'+controls+'</div></section>'+
+    '<aside class="panel"><h2>示例训练模板</h2><div class="entry"><strong>跑步机爬坡</strong><small>记录实际训练分钟数</small></div><div class="entry"><strong>高位下拉</strong><small>逐组填写重量与次数</small></div><div class="entry"><strong>低位划船</strong><small>逐组填写重量与次数</small></div></aside></div>';
+}
+function meals() {
+  const log = day().meals;
+  return pageHeading('饮食',fmtDate(selected)+' · 菜单与实际记录')+
+    '<div class="content-grid"><section class="stack">'+mealPlans.map(plan=>{
+      const actual = log[plan.slot];
+      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small></div><div class="actions">'+
+        btn(actual?'编辑记录':'确认这一餐','edit-meal','primary',actual?'edit':'check','data-slot="'+plan.slot+'"')+
+        (actual ? btn('撤销记录','remove-meal','secondary','','data-slot="'+plan.slot+'"'):'')+'</div></article>';
+    }).join('')+'</section><aside class="panel"><h2>当日记录</h2><div class="progress-row"><span>已记三餐</span><strong>'+Object.keys(log).length+' / 3</strong></div>'+
+    unit(Object.keys(log).length,3)+'<div class="actions">'+btn('记一餐','pick-meal','secondary','plus')+'</div></aside></div>';
+}
+function skin() {
+  const done = day().skin[period];
+  const steps = routines[period];
+  return pageHeading('护肤',fmtDate(selected)+' · 早晚流程')+
+    '<div class="content-grid"><section class="panel"><div class="toggle">'+
+    btn('早间','go-am','quiet','sun','aria-pressed="'+(period==='am')+'"')+
+    btn('晚间','go-pm','quiet','moon','aria-pressed="'+(period==='pm')+'"')+'</div><div class="line"><h2>'+(period==='am'?'早间护肤':'晚间护肤')+'</h2>'+
+    badge(done.length+'/'+steps.length+' 步',done.length===steps.length?'done':'')+'</div><div class="step-list">'+steps.map((step,index)=>
+      '<div class="line"><strong>'+step+'</strong>'+btn(icon('check'),'toggle-step','check','','aria-label="'+step+'" data-step="'+index+'" aria-pressed="'+done.includes(index)+'"')+'</div>').join('')+'</div></section>'+
+    '<aside class="panel"><h2>当日进度</h2><div class="progress-row"><span>早间</span><strong>'+day().skin.am.length+'/3</strong></div>'+unit(day().skin.am.length,3)+
+    '<div class="progress-row"><span>晚间</span><strong>'+day().skin.pm.length+'/2</strong></div>'+unit(day().skin.pm.length,2)+'</aside></div>';
+}
+function review() {
+  const days = week(selected);
+  const relevant = days.filter(date=>date<=isoNow() || Object.hasOwn(records,date));
+  const tracked = relevant.map(date=>day(date));
+  const sessions = tracked.filter(item=>item.workout?.done).length;
+  const meals = tracked.reduce((sum,item)=>sum+Object.keys(item.meals).length,0);
+  const skin = tracked.reduce((sum,item)=>sum+item.skin.am.length+item.skin.pm.length,0);
+  return pageHeading('周回顾',shortDate(days[0])+' 至 '+shortDate(days[6]))+
+    '<div class="cards">'+[['训练',sessions+' 场','已完成训练','dumbbell',''],['饮食',meals+' 餐','已记录餐次','bowl','meals'],['护肤',skin+' 步','已完成步骤','drop','skin']].map(([title,count,description,symbol,theme])=>
+      '<article class="card"><div class="card-name">'+titleIcon(symbol,theme)+title+'</div><h3>'+count+'</h3><p>'+description+'</p></article>').join('')+'</div>'+
+    '<div class="section-head"><h2>每日记录</h2></div><div class="panel">'+days.map(date=>{
+      const item = day(date);
+      return '<div class="line"><strong>'+fmtDate(date)+'</strong><span class="muted">'+(item.workout?.done?'训练完成 · ':'')+Object.keys(item.meals).length+' 餐 · '+(item.skin.am.length+item.skin.pm.length)+' 步</span>'+
+        btn('查看','select-date','quiet','','data-date="'+date+'" data-go="today"')+'</div>';
+    }).join('')+'</div>';
+}
+const pages = {today,workout,meals,skin,review};
+function render() {
+  const page = currentPage();
+  document.querySelector('#location').textContent = titles[page];
+  document.querySelector('#date-label').innerHTML = icon('calendar')+fmtDate(selected);
+  document.querySelectorAll('[data-page]').forEach(link=>{
+    if (link.dataset.page===page) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  });
+  screen.innerHTML = pages[page]();
+}
+function go(page) {
+  if (currentPage()===page) render();
+  else location.hash=page;
+}
+let opener;
+function openDialog(title,body) {
+  modal.setAttribute('aria-labelledby','dialog-title');
+  modalContent.innerHTML = '<div class="line"><h2 id="dialog-title">'+title+'</h2>'+
+    btn(icon('close'),'close','quiet close','','aria-label="关闭"')+'</div>'+body;
+  if (!modal.open) {
+    opener = document.activeElement;
+    modal.showModal();
+  } else {
+    modal.querySelector('button')?.focus();
+  }
+}
+function closeDialog() { if(modal.open) modal.close(); }
+function form(action,fields,description='') {
+  return '<form data-form="'+action+'">'+(description?'<p>'+description+'</p>':'')+fields+
+    '<div class="actions"><button class="primary" type="submit">保存</button></div></form>';
+}
+function label(text,control) { return '<label>'+text+control+'</label>'; }
+const newWorkout = ()=>({done:false,sets:[],cardio:0});
+const actions = {
+  date() {
+    openDialog('选择日期',form('date','<div class="fields">'+label('日期','<input type="date" name="date" value="'+selected+'" required>')+'</div>'));
+  },
+  'select-date'(button) {
+    selected = button.dataset.date;
+    if(button.dataset.go) go(button.dataset.go);
+    else {
+      render();
+      screen.querySelector('[data-date="'+selected+'"]')?.focus();
+    }
+  },
+  quick() {
+    openDialog('快速记录','<div class="actions">'+btn('记一组训练','add-set','secondary','dumbbell')+btn('记一餐','pick-meal','secondary','bowl')+btn('早间护肤','go-am','secondary','sun')+btn('晚间护肤','go-pm','secondary','moon')+'</div>');
+  },
+  'start-workout'() {
+    if (!day().workout) change(item=>{item.workout=newWorkout();},'已开始训练');
+    go('workout');
+  },
+  'add-set'() {
+    if(day().workout?.done){ toast('本场已结束。可以在训练页继续编辑。');go('workout');closeDialog();return; }
+    openDialog('记一组训练',form('add-set','<div class="fields">'+label('动作','<select name="exercise"><option>高位下拉</option><option>低位划船</option><option>腿伸展</option><option>哑铃卧推</option></select>')+'</div><div class="fields two">'+
+      label('重量（kg）','<input type="number" name="kg" min="0" max="1000" step="0.1" value="20" required>')+
+      label('次数','<input type="number" name="reps" min="1" max="999" value="12" required>')+'</div>'));
+  },
+  cardio() {
+    openDialog('记录跑步机爬坡',form('cardio','<div class="fields">'+
+      label('实际时长（分钟）','<input type="number" name="minutes" min="0" max="300" value="'+(day().workout?.cardio||25)+'" required>')+'</div>'));
+  },
+  'finish-workout'() {
+    change(item=>{item.workout.done=true;},'本场训练已完成');
+  },
+  'reopen-workout'() { change(item=>{item.workout.done=false;},'可以继续编辑本场'); },
+  'remove-set'(button) {
+    change(item=>{item.workout.sets=item.workout.sets.filter(set=>set.id!==button.dataset.id);},'已撤销训练组');
+  },
+  'pick-meal'() {
+    openDialog('选择餐次','<div class="actions">'+mealPlans.map(plan=>btn(plan.slot,'edit-meal','secondary','','data-slot="'+plan.slot+'"')).join('')+'</div>');
+  },
+  'edit-meal'(button) {
+    const slot=button.dataset.slot;
+    const plan=mealPlans.find(meal=>meal.slot===slot);
+    if(!plan) return;
+    const actual=day().meals[slot];
+    openDialog((actual?'编辑':'确认')+slot,form('edit-meal','<input type="hidden" name="slot" value="'+slot+'"><div class="fields">'+
+      label('实际吃了什么','<input name="name" maxlength="80" value="'+escape(actual?.name || plan.name)+'" required>')+
+      label('实际份量','<input name="amount" maxlength="120" placeholder="例如 1 份，未知可留空" value="'+escape(actual?.amount || '')+'">')+'</div>','原安排  '+escape(plan.note)));
+  },
+  'remove-meal'(button) {
+    change(item=>{delete item.meals[button.dataset.slot];},'已撤销餐次记录');
+  },
+  'go-am'(){period='am';closeDialog();go('skin');},
+  'go-pm'(){period='pm';closeDialog();go('skin');},
+  'toggle-step'(button){
+    const index=Number(button.dataset.step);
+    change(item=>{
+      const values=item.skin[period];
+      item.skin[period]=values.includes(index)?values.filter(value=>value!==index):[...values,index];
+    });
+    screen.querySelector('[data-step="'+index+'"]')?.focus();
+  },
+  close:closeDialog,
+};
+const forms = {
+  date(data){selected=data.get('date');render();},
+  'add-set'(data){
+    change(item=>{
+      item.workout ??= newWorkout();
+      item.workout.sets.push({id:crypto.randomUUID(),exercise:data.get('exercise'),kg:Number(data.get('kg')),reps:Number(data.get('reps'))});
+    },'已记录一组');
+    go('workout');
+  },
+  cardio(data){change(item=>{item.workout.cardio=Number(data.get('minutes'));},'爬坡时长已保存');},
+  'edit-meal'(data){
+    const name=data.get('name').trim();
+    if(!name){
+      const input=modal.querySelector('[name=name]');
+      input.setCustomValidity('请填写实际吃了什么');
+      input.reportValidity();
+      return false;
+    }
+    change(item=>{item.meals[data.get('slot')]={name,amount:data.get('amount').trim()};},'已保存餐次');
+    go('meals');
+  },
+};
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-do]');
+  if(button && !button.disabled) actions[button.dataset.do]?.(button);
+});
+modal.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(forms[event.target.dataset.form]?.(new FormData(event.target))!==false) closeDialog();
+});
+modal.addEventListener('input',event=>event.target.setCustomValidity?.(''));
+modal.addEventListener('close',()=>{ if(opener?.isConnected) opener.focus(); });
+window.addEventListener('hashchange',()=>{
+  render();
+  screen.querySelector('h1')?.setAttribute('tabindex','-1');
+  screen.querySelector('h1')?.focus({preventScroll:true});
+  window.scrollTo(0,0);
+});
+document.querySelectorAll('[data-icon]').forEach(node=>{node.innerHTML=icon(node.dataset.icon);});
+render();

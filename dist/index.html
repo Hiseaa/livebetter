@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f8f5">
+<meta name="description" content="在 LiveBetter 记录每日训练、饮食和护肤。">
+<title>LiveBetter · 我的日常</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到内容</a>
+<div class="layout">
+  <aside class="side">
+    <a class="brand" href="#today"><span class="brand-mark" data-icon="brand"></span><span>LiveBetter</span></a>
+    <nav class="nav" aria-label="主导航">
+      <a href="#today" data-page="today"><span data-icon="home"></span>今天</a>
+      <a href="#workout" data-page="workout"><span data-icon="dumbbell"></span>训练</a>
+      <a href="#meals" data-page="meals"><span data-icon="bowl"></span>饮食</a>
+      <a href="#skin" data-page="skin"><span data-icon="drop"></span>护肤</a>
+      <a href="#review" data-page="review"><span data-icon="chart"></span>周回顾</a>
+    </nav>
+    <div class="side-bottom"><span class="avatar" data-icon="person"></span><div><b>我的空间</b><small>本机保存</small></div></div>
+  </aside>
+  <main id="main" tabindex="-1">
+    <header class="top"><div class="location" id="location"></div><button class="quiet header-date" type="button" id="date-label" data-do="date"></button></header>
+    <div id="screen"></div>
+  </main>
+</div>
+<dialog id="modal"><div id="modal-content"></div></dialog>
+<div class="toast" id="toast" role="status"></div>
+</body>
+</html>
