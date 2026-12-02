@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#f6f8f5">
 <meta name="description" content="在 LiveBetter 记录每日训练、饮食和护肤。">
 <title>LiveBetter · 我的日常</title>
@@ -24,7 +24,11 @@
     <div class="side-bottom"><span class="avatar" data-icon="person"></span><div><b>我的空间</b><small>本机保存</small></div></div>
   </aside>
   <main id="main" tabindex="-1">
-    <header class="top"><div class="location" id="location"></div><button class="quiet header-date" type="button" id="date-label" data-do="date"></button></header>
+    <header class="top">
+      <a class="brand mobile-brand" href="#today"><span class="brand-mark" data-icon="brand"></span><span>LiveBetter</span></a>
+      <div class="location" id="location"></div>
+      <button class="quiet header-date" type="button" id="date-label" data-do="date"></button>
+    </header>
     <div id="screen"></div>
   </main>
 </div>
