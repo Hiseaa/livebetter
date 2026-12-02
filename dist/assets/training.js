@@ -35,7 +35,8 @@ let trainingId = '';
 let restUntil = 0;
 
 function catalogue(index) {
-  return splits[index].groups.flatMap(([group,muscle,hint,names])=>names.split('|').map(name=>({name,group,muscle})));
+  const standard=splits[index].groups.flatMap(([group,muscle,hint,names])=>names.split('|').map(name=>({name,group,muscle})));
+  return [...standard,...(trainingPrefs.custom?.[index]||[])];
 }
 function legacyMuscle(name) {
   return {'高位下拉':'背','低位划船':'背','腿伸展':'股四头肌','哑铃卧推':'胸'}[name] || '未分类';
@@ -75,10 +76,6 @@ function updateSession(update,message) {
   if (!current) return;
   alterTraining(list=>update(list.find(session=>session.id===trainingId)),message);
 }
-function lastSets(name, currentId) {
-  const last=allTraining().find(session=>session.date<=selected && session.done && session.id!==currentId && session.sets.some(set=>set.exercise===name && set.phase!=='warmup'));
-  return last ? {date:last.date,sets:last.sets.filter(set=>set.exercise===name && set.phase!=='warmup')} : null;
-}
 function trainingSummary(session) {
   return [session.sets.length?session.sets.length+' 组':'', sessionMinutes(session)?sessionMinutes(session)+' 分钟':''].filter(Boolean).join(' · ') || '尚未录入';
 }
@@ -87,9 +84,10 @@ function trainingHomeCard() {
   const done = todayTrainings(selected);
   const session = active || done.at(-1);
   const advice = workoutAdvice();
+  const plan=trainingPlanLabel(selected);
   return '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('dumbbell')+'训练</div>'+
-    workoutLabel(session)+'</div><div><h3>'+escape(session?.name || '下次无氧 · Day '+(advice.next+1))+'</h3><p>'+
-    escape(session?trainingSummary(session):splits[advice.next].name)+'</p></div>'+
+    (session?workoutLabel(session):plan==='休息'?badge('休息'):workoutLabel(null))+'</div><div><h3>'+escape(session?.name || (['有氧','休息'].includes(trainingPlanLabel(selected))?'计划 · '+trainingPlanLabel(selected):'无氧 · Day '+(advice.next+1)))+'</h3><p>'+
+    escape(session?trainingSummary(session):['有氧','休息'].includes(trainingPlanLabel(selected))?'':splits[advice.next].name)+'</p></div>'+
     btn(active?'继续训练':done.length?'查看或继续记录':'选择训练','start-workout')+'</article>';
 }
 function trainingView() {
@@ -102,20 +100,17 @@ function trainingView() {
   else {
     const current = activeTraining();
     const advice = workoutAdvice();
-    body='<section class="panel training-feature"><div><p>今日训练</p><h2>'+
-      escape(current?current.name:'下次无氧 · Day '+(advice.next+1)+' '+splits[advice.next].name)+'</h2><p>'+
-      escape(current?'训练进行中 · '+trainingSummary(current):advice.reason)+'</p></div>'+
-      btn(current?'继续训练':'查看推荐训练',current?'open-training':'select-split','primary','',current?'data-id="'+current.id+'"':'data-index="'+advice.next+'"')+'</section>'+
-      '<div class="cards training-options">'+[
-        ['有氧','爬坡、快走、骑车，按时长或分段记录。','cardio','clock'],
-        ['无氧','按 Day 1／2／3 选择部位和动作。','strength','dumbbell'],
-        ['历史记录','按日期、训练类型和 Day 查找。','history','chart'],
-      ].map(([title,sub,tab,symbol])=>'<article class="card"><div class="card-name">'+titleIcon(symbol)+title+'</div><p>'+sub+'</p>'+
-        btn('打开'+title,'training-tab','secondary','','data-tab="'+tab+'"')+'</article>').join('')+'</div>';
+    const plan=trainingPlanLabel(selected);
+    const title=plan==='有氧'||plan==='休息'?'计划 · '+plan:'下次无氧 · Day '+(advice.next+1)+' '+splits[advice.next].name;
+    const entry=plan==='有氧'?btn('开始有氧','training-tab','primary','clock','data-tab="cardio"'):
+      plan==='休息'?'':btn('查看 Day '+(advice.next+1),'select-split','primary','dumbbell','data-index="'+advice.next+'"');
+    body='<div class="stack"><section class="panel training-feature"><div><h2>'+escape(current?current.name:title)+'</h2>'+
+      (current?'<p>'+trainingSummary(current)+'</p>':plan==='有氧'||plan==='休息'?'':'<p>'+escape(advice.reason)+'</p>')+'</div>'+
+      (current?btn('继续训练','open-training','primary','','data-id="'+current.id+'"'):entry)+'</section>'+planControls()+'</div>';
   }
-  return pageHeading('训练',fmtDate(selected))+'<nav class="toggle training-tabs" aria-label="训练板块">'+
-    [['概览','overview'],['有氧','cardio'],['无氧','strength'],['历史记录','history']].map(([label,tab])=>
-      btn(label,'training-tab','quiet','','data-tab="'+tab+'" aria-pressed="'+(trainingTab===tab)+'"')).join('')+'</nav>'+body;
+  return pageHeading('训练','')+'<nav class="toggle training-tabs" aria-label="训练板块">'+
+    [['概览','overview','home'],['有氧','cardio','clock'],['无氧','strength','dumbbell'],['历史记录','history','chart']].map(([label,tab,symbol])=>
+      btn(label,'training-tab','quiet',symbol,'data-tab="'+tab+'" aria-pressed="'+(trainingTab===tab)+'"')).join('')+'</nav>'+body;
 }
 function strengthView() {
   const split=splits[splitIndex];
@@ -129,8 +124,10 @@ function strengthView() {
         '<label><input type="checkbox" name="exercise" value="'+escape(item.name)+'" '+(chosen.includes(item.name)?'checked':'')+'><span>'+escape(item.name)+'</span></label>').join('')+'</div></details>';
   }).join('');
   return '<section class="panel"><div class="toggle">'+splits.map((split,index)=>btn('Day '+(index+1),'select-split','quiet','','data-index="'+index+'" aria-pressed="'+(splitIndex===index)+'"')).join('')+'</div>'+
-    '<h2>'+split.name+'</h2><p>选择本次想练的动作。各组数量来自原表，可按实际完成量记录。</p>'+
-    (last?'<div class="actions">'+btn('沿用上次动作','reuse-exercises','secondary')+'</div>':'')+
+    '<h2>'+split.name+'</h2><div class="actions">'+
+    (templateRows(splitIndex).length?btn('我的 Day '+(splitIndex+1),'load-template','soft','dumbbell'):'')+
+    (last?btn('沿用上次','reuse-exercises','quiet'):'')+
+    btn('保存为模板','edit-template','quiet','edit')+btn('自定义动作','custom-exercise','quiet','plus')+'</div>'+
     (splitIndex===2?'<div class="toggle training-focus">'+[['全部','all'],['股四头肌','股四头肌'],['腘绳肌','腘绳肌'],['臀大肌','臀大肌']].map(([label,focus])=>
       btn(label,'leg-focus','quiet','','data-focus="'+focus+'" aria-pressed="'+(focus==='all'?planFilter==='all':planFilter==='focus'&&focus===focusGroup)+'"')).join('')+'</div>':'')+
     '<div class="training-groups">'+groups+'</div><div class="actions">'+btn('开始 Day '+(splitIndex+1),'begin-strength','primary','',chosen.length?'':'disabled')+
@@ -139,7 +136,7 @@ function strengthView() {
 }
 function cardioView() {
   return '<div class="cards training-options">'+cardioKinds.map(kind=>'<article class="card"><div class="card-name">'+titleIcon('clock')+kind+'</div>'+
-    '<p>'+(kind==='跑步机爬坡'?'可套用 25 分钟的四段爬坡模板。':'记录时长，速度和心率可选。')+'</p>'+
+    (kind==='跑步机爬坡'?'<p>25 分钟模板</p>':'')+
     btn('选择'+kind,'begin-cardio','secondary','','data-kind="'+kind+'"')+'</article>').join('')+'</div>';
 }
 function historyView() {
@@ -159,12 +156,15 @@ function sessionView(session) {
   }
   const exerciseList=[...groups].map(([muscle,exercises])=>'<div class="training-muscle"><h3>'+escape(muscle)+'</h3>'+exercises.map(exercise=>{
     const sets=session.sets.filter(set=>set.exercise===exercise.name);
-    const last=lastSets(exercise.name,session.id);
-    return '<div class="entry"><div class="line"><strong>'+escape(exercise.name)+'</strong>'+badge(sets.length+' 组')+'</div>'+
+    const last=matchingHistory(exercise,session.id)[0];
+    return '<div class="entry"><div class="line"><strong>'+escape(exercise.name)+'</strong>'+badge(exercise.skipped?'已跳过':sets.length+' 组')+'</div>'+
+      (exercise.target?'<div class="gym-target"><span>计划 '+escape(targetLabel(exercise))+'</span><span>实际 '+sets.filter(set=>set.phase!=='warmup').length+' 组</span></div>':'')+
       (last && !session.done?'<small>上次 '+shortDate(last.date)+' · '+last.sets.map(set=>set.kg+' kg × '+set.reps).join('／')+'</small>':'')+
       sets.map((set,index)=>'<div class="line training-set"><span>第 '+(index+1)+' 组 · '+set.kg+' kg × '+set.reps+' 次'+(set.phase==='warmup'?' · 热身':'')+'</span>'+
         btn('更正','record-set','quiet','','data-exercise="'+escape(exercise.name)+'" data-set="'+set.id+'"')+'</div>').join('')+
       '<div class="actions">'+btn('记组／补录','record-set','soft','plus','data-exercise="'+escape(exercise.name)+'"')+
+      btn('趋势','exercise-trend','quiet','chart','data-exercise="'+escape(exercise.name)+'"')+
+      btn('器械与提醒','gear-note','quiet','edit','data-exercise="'+escape(exercise.name)+'"')+
       (!session.done && session.type==='strength' && !sets.length?btn('换动作','replace-exercise','quiet','','data-exercise="'+escape(exercise.name)+'"'):'')+'</div></div>';
   }).join('')+'</div>').join('');
   const cardio = session.type!=='strength' ? '<section class="panel"><h2>有氧记录</h2>'+session.segments.map((segment,index)=>
@@ -178,25 +178,28 @@ function sessionView(session) {
     (session.type==='strength'?btn('添加动作','append-exercise','quiet','plus'):'')+'</div>'+exerciseList+'</section>':'';
   return '<div class="stack"><section class="panel training-feature"><div><p>'+fmtDate(session.date)+'</p><h2>'+escape(session.name)+'</h2><p>'+trainingSummary(session)+'</p></div>'+workoutLabel(session)+'</section>'+
     (session.type==='strength' && !session.done?'<section class="panel line"><div><strong id="rest-label">组间休息</strong></div><div class="actions rest-actions">'+
-      btn('开始 90 秒','rest-start','quiet')+btn('结束计时','rest-stop','quiet')+'</div></section>':'')+
-    strength+cardio+
-    '<div class="actions">'+(!session.done?btn('结束并保存','finish-training','primary','check',(session.sets.length||session.segments.length)?'':'disabled')+
+      btn('开始','rest-start','quiet','clock')+btn('暂停／继续','rest-pause','quiet')+btn('结束','rest-stop','quiet')+'</div></section>':'')+
+    (session.type==='strength'&&!session.done?'<div class="toggle gym-toggle">'+
+      btn('单动作','gym-mode','quiet','dumbbell','data-mode="focus" aria-pressed="'+gymMode+'"')+
+      btn('全部动作','gym-mode','quiet','','data-mode="list" aria-pressed="'+!gymMode+'"')+'</div>':'')+
+    (session.type==='strength'&&!session.done&&gymMode?gymSession(session):strength)+cardio+
+    '<div class="actions">'+(session.type==='strength'?btn('更新 Day 模板','save-session-template','quiet','edit'):'')+(!session.done?btn('结束并保存','finish-training','primary','check',(session.sets.length||session.segments.length)?'':'disabled')+
       btn('放弃未完成训练','discard-training','quiet'):btn('返回历史','training-tab','secondary','','data-tab="history"'))+'</div></div>';
 }
-function beginTraining(type,name,exercises=[],split=null) {
+function beginTraining(type,name,exercises=[],split=null,backfill=false) {
   const active=activeTraining();
   if(active) {
     toast('这天有一场未结束的训练，已打开该记录。');
     showTraining(active);
     return;
   }
-  const session={id:crypto.randomUUID(),date:selected,type,name,exercises,split,sets:[],segments:[],done:false,rotation:false};
+  const session={id:crypto.randomUUID(),date:selected,type,name,exercises,split,backfill,sets:[],segments:[],done:false,rotation:false};
   alterTraining(list=>list.push(session));
   showTraining(session);
 }
 function showTraining(session) {
   if (!session) return;
-  if (trainingId!==session.id) restUntil=0;
+  if (trainingId!==session.id) {restUntil=restRemaining=0;gymCursor=0;gymMode=!session.backfill;}
   selected=session.date;
   trainingId=session.id;
   trainingTab='session';
@@ -207,7 +210,8 @@ function refreshRest() {
   const target=document.querySelector('#rest-label');
   if (!target) return;
   const seconds=Math.max(0,Math.ceil((restUntil-Date.now())/1000));
-  target.textContent=seconds?'组间休息 · '+seconds+' 秒':restUntil?'休息计时结束':'组间休息';
+  const value=seconds?'组间休息 · '+seconds+' 秒':restRemaining?'已暂停 · '+Math.ceil(restRemaining/1000)+' 秒':restUntil?'休息计时结束':'组间休息';
+  if(target.textContent!==value) target.textContent=value;
 }
 setInterval(refreshRest,500);
 
@@ -218,12 +222,12 @@ const trainingActions={
   },
   'add-set'() {
     if (activeTraining()) showTraining(activeTraining());
-    else {splitIndex=workoutAdvice().next;chosen=[];trainingTab='strength';closeDialog();go('workout');}
+    else {splitIndex=workoutAdvice().next;chosen=templateRows(splitIndex).map(row=>row.name);trainingTab='strength';closeDialog();go('workout');}
   },
   'training-tab'(button) {trainingTab=button.dataset.tab;go('workout');},
   'select-split'(button) {
     const next=Number(button.dataset.index);
-    if (next!==splitIndex) {chosen=[];planFilter='all';}
+    if (next!==splitIndex || trainingTab!=='strength') {chosen=templateRows(next).map(row=>row.name);planFilter='all';}
     splitIndex=next;
     trainingTab='strength';
     go('workout');
@@ -241,9 +245,9 @@ const trainingActions={
     planFilter='all';
     render();
   },
-  'begin-strength'() {
-    const exercises=catalogue(splitIndex).filter(exercise=>chosen.includes(exercise.name));
-    if(exercises.length) beginTraining('strength','Day '+(splitIndex+1)+' · '+splits[splitIndex].name,exercises,splitIndex);
+  'begin-strength'(button) {
+    const exercises=plannedExercises(splitIndex);
+    if(exercises.length) beginTraining('strength','Day '+(splitIndex+1)+' · '+splits[splitIndex].name,exercises,splitIndex,button.dataset.backfill==='true');
   },
   'begin-cardio'(button) {
     const name=button.dataset.kind;
@@ -258,7 +262,7 @@ const trainingActions={
     const session=sessionsFor(selected).find(item=>item.id===trainingId);
     const name=button.dataset.exercise;
     const set=session.sets.find(set=>set.id===button.dataset.set);
-    const last=lastSets(name,session.id)?.sets.at(-1);
+    const last=matchingHistory(session.exercises.find(exercise=>exercise.name===name),session.id)[0]?.sets.at(-1);
     openDialog(escape(name),form('training-set','<input type="hidden" name="exercise" value="'+escape(name)+'"><input type="hidden" name="set" value="'+(set?.id||'')+'"><div class="fields two">'+
       label('重量（kg）','<input name="kg" type="number" min="0" max="1000" step="0.1" inputmode="decimal" value="'+(set?.kg??last?.kg??'')+'" placeholder="徒手填 0" required>')+
       label('次数','<input name="reps" type="number" min="1" max="999" inputmode="numeric" value="'+(set?.reps??last?.reps??'')+'" required>')+
@@ -328,8 +332,8 @@ const trainingActions={
     restUntil=0;
     closeDialog();
   },
-  'rest-start'(){restUntil=Date.now()+90000;refreshRest();},
-  'rest-stop'(){restUntil=0;refreshRest();},
+  'rest-start'(){const session=sessionsFor(selected).find(item=>item.id===trainingId);restRemaining=0;restUntil=Date.now()+(activeExercise(session)?.target?.rest??90)*1000;refreshRest();},
+  'rest-stop'(){restUntil=restRemaining=0;refreshRest();},
 };
 
 const trainingForms={
@@ -364,7 +368,7 @@ const trainingForms={
     updateSession(item=>{
       const slot=item.exercises.findIndex(exercise=>exercise.name===data.get('old'));
       const replacement=catalogue(item.split).find(exercise=>exercise.name===data.get('next'));
-      item.exercises[slot]=replacement;
+      item.exercises[slot]={...replacement,pair:item.exercises[slot].pair,target:item.exercises[slot].target ? {...item.exercises[slot].target,step:0}:undefined};
     },'已替换本场动作');
   },
 };
@@ -388,6 +392,18 @@ function weeklyTrainingBreakdown(dates) {
       groups.set(muscle,(groups.get(muscle)||0)+1);
     }
   }
-  return '<div class="section-head"><h2>训练明细</h2></div><div class="panel"><div class="line"><strong>有氧</strong><span>'+minutes+' 分钟</span></div>'+
-    [...groups].sort((a,b)=>b[1]-a[1]).map(([muscle,count])=>'<div class="line"><strong>'+escape(muscle)+'</strong><span>'+count+' 个正式组</span></div>').join('')+'</div>';
+  const planned=dates.filter(date=>['无氧','有氧'].includes(trainingPlanLabel(date)));
+  const matched=planned.filter(date=>todayTrainings(date).some(item=>{
+    const plan=trainingPlanLabel(date);
+    return item.type===(plan==='有氧'?'cardio':'strength') || item.type==='mixed'&&(plan==='有氧'?sessionMinutes(item)>0:item.sets.length>0);
+  })).length;
+  return '<div class="section-head"><h2>训练明细</h2></div><div class="panel">'+
+    (planned.length?'<div class="line"><strong>计划训练</strong><span>'+matched+' / '+planned.length+' 天</span></div>':'')+
+    '<div class="line"><strong>有氧</strong><span>'+minutes+' 分钟</span></div>'+
+    '<div class="muscle-grid" aria-label="本周肌群热力">'+
+    [...new Set(splits.flatMap(split=>split.groups.map(group=>group[1])).concat([...groups.keys()]))].map(muscle=>{
+      const count=groups.get(muscle)||0;
+      const shade=count===0?0:Math.min(4,Math.ceil(count/3));
+      return '<div class="muscle-tile heat-'+shade+'"><strong>'+escape(muscle)+'</strong><span>'+count+' 个正式组</span></div>';
+    }).join('')+'</div></div>';
 }

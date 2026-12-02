@@ -128,3 +128,35 @@ dialog{width:min(95vw,520px);max-height:90dvh;overflow:auto;border:1px solid var
   .training-feature {align-items:flex-start;flex-wrap:wrap}
   .exercise-options {grid-template-columns:minmax(0,1fr)}
 }
+
+.header-actions {display:flex;align-items:center;gap:8px}
+.mobile-backup {display:none}
+.hero h1 {margin-bottom:14px}
+.page-title {margin-bottom:16px}
+.plan-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:13px}
+.plan-days>span {display:grid;justify-items:center;padding:6px 2px;border-radius:8px;font-size:.84rem}
+.plan-days .current {background:#e8f1e8}
+.template-row {border:1px solid var(--border);border-radius:12px;padding:8px 12px 12px;margin:10px 0;min-width:0}
+.template-row legend {padding-inline:6px;font-weight:700}
+.gym-target,.gym-meta {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border);font-size:.9rem}
+.gym-target {color:var(--muted)}
+.gym-meta strong {overflow-wrap:anywhere}
+.gym-complete {width:100%;min-height:52px;margin-top:12px}
+.gym-toggle {margin:0}
+.gym-session .fields input {font-size:1.15rem}
+.trend-sets {display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.rest-actions {flex:0 1 auto;justify-content:flex-end}
+@media(max-width:780px) {
+  .mobile-backup {display:inline-flex;min-width:44px;padding-inline:8px}
+  .header-actions {gap:4px}
+  .header-date {font-size:.78rem}
+  .training-tabs button {flex-direction:column;gap:2px;min-height:50px;line-height:1.2}
+  .training-tabs button svg {width:17px;height:17px}
+  .rest-actions .quiet {padding-inline:6px;white-space:nowrap}
+  .rest-actions .quiet .icon {display:none}
+}
+@media(max-width:360px) {.mobile-brand {font-size:1.06rem;gap:5px}.header-date>svg{display:none}}
+.muscle-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin-top:12px}
+.muscle-tile {display:grid;padding:8px;border-radius:9px;background:#f0f3f0;color:#233d2a;font-size:.86rem}
+.muscle-tile span {color:inherit}
+.heat-1 {background:#e4f1e2}.heat-2 {background:#cde6ca}.heat-3 {background:#a6d3a5}.heat-4 {background:#477b50;color:#fff}

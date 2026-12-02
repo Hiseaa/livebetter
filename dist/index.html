@@ -8,6 +8,7 @@
 <title>LiveBetter · 我的日常</title>
 <link rel="stylesheet" href="assets/style.css">
 <script src="assets/training.js" defer></script>
+<script src="assets/training-tools.js" defer></script>
 <script src="assets/app.js" defer></script>
 </head>
 <body>
@@ -22,13 +23,13 @@
       <a href="#skin" data-page="skin"><span data-icon="drop"></span>护肤</a>
       <a href="#review" data-page="review"><span data-icon="chart"></span>周回顾</a>
     </nav>
-    <div class="side-bottom"><span class="avatar" data-icon="person"></span><div><b>我的空间</b><small>本机保存</small></div></div>
+    <div class="side-bottom"><button class="quiet" type="button" data-do="data-tools"><span data-icon="settings"></span>备份与导出</button></div>
   </aside>
   <main id="main" tabindex="-1">
     <header class="top">
       <a class="brand mobile-brand" href="#today"><span class="brand-mark" data-icon="brand"></span><span>LiveBetter</span></a>
       <div class="location" id="location"></div>
-      <button class="quiet header-date" type="button" id="date-label" data-do="date"></button>
+      <div class="header-actions"><button class="quiet header-date" type="button" id="date-label" data-do="date"></button><button class="quiet mobile-backup" type="button" data-do="data-tools" aria-label="备份与导出" title="备份与导出"><span data-icon="settings"></span></button></div>
     </header>
     <div id="screen"></div>
   </main>

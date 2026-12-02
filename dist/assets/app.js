@@ -14,6 +14,7 @@ const paths = {
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/>',
   moon:'<path d="M20.8 14.1a9 9 0 0 1-10.9-10.9A9 9 0 1 0 20.8 14.1Z"/>',
   close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  settings:'<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
   edit:'<path d="m4 15-1 6 6-1L21 8l-5-5Zm10-10 5 5"/>',
 };
@@ -110,7 +111,7 @@ function unit(count,total) {
   return '<div class="bar" aria-hidden="true"><span style="width:'+Math.min(100,Math.round(count/total*100))+'%"></span></div>';
 }
 function pageHeading(title,details) {
-  return '<h1 class="page-title">'+title+'</h1><p class="lead">'+details+'</p>';
+  return '<h1 class="page-title">'+title+'</h1>'+(details?'<p class="lead">'+details+'</p>':'');
 }
 function workoutLabel(value) {
   if (value?.done) return badge('已完成','done');
@@ -118,40 +119,40 @@ function workoutLabel(value) {
   return badge('待开始');
 }
 function calendar() {
-  return '<div class="calendar"><div class="cal-heading">本周日历<small>'+shortDate(week(selected)[0])+'起</small></div><div class="cal-days">'+week(selected).map((date,index)=>
+  return '<div class="calendar"><div class="cal-heading">本周</div><div class="cal-days">'+week(selected).map((date,index)=>
     btn('<span>周'+weekNames[index]+'</span>'+parseDate(date).getDate(),'select-date','day','','data-date="'+date+'" aria-label="'+fmtDate(date)+'" aria-pressed="'+(date===selected)+'"')).join('')+'</div></div>';
 }
 function today() {
   const current = day();
   const meals = Object.keys(current.meals).length;
   const skinSteps = current.skin.am.length+current.skin.pm.length;
-  const total = mealPlans.length+routines.am.length+routines.pm.length+1;
+  const trainingExpected=trainingPlanLabel(selected)!=='休息'||todayTrainings(selected).length>0;
+  const total = mealPlans.length+routines.am.length+routines.pm.length+Number(trainingExpected);
   const complete = meals+skinSteps+Number(todayTrainings(selected).length>0);
-  const intro = selected===isoNow() ? '把今天过好' : shortDate(selected)+'的记录';
-  return '<section class="hero"><div><p class="overline">'+fmtDate(selected)+'</p><h1>'+intro+'</h1><p>记录训练、三餐和早晚护肤。</p>'+
+  const intro = selected===isoNow() ? '今天' : shortDate(selected)+'的记录';
+  return '<section class="hero"><div><p class="overline">'+fmtDate(selected)+'</p><h1>'+intro+'</h1>'+
     btn('快速记录','quick','primary','plus')+'</div><div class="hero-metric"><div class="ring" style="--progress:'+(complete/total*100)+'%"><strong>'+complete+'/'+total+'</strong></div><span>日程已完成</span></div></section>'+
     calendar()+'<div class="section-head"><h2>日程概览</h2><a class="quiet" href="#review">'+icon('chart')+'周回顾</a></div>'+
     '<div class="cards">'+trainingHomeCard()+
     '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('bowl','meals')+'饮食</div>'+badge(meals+'/3 餐',meals===3?'done':'')+'</div><div class="mini-list">'+mealPlans.map(plan=>'<div class="line"><span class="ellipsis">'+plan.slot+' · '+escape(current.meals[plan.slot]?.name||plan.name)+'</span>'+badge(current.meals[plan.slot]?'已记':'待确认',current.meals[plan.slot]?'done':'')+'</div>').join('')+'</div><a class="secondary" href="#meals">查看三餐</a></article>'+
     '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('drop','skin')+'护肤</div>'+badge(skinSteps+'/5 步',skinSteps===5?'done':'')+'</div><div class="mini-list"><div class="line"><span>早间流程</span><strong>'+current.skin.am.length+'/3 步</strong></div><div class="line"><span>晚间流程</span><strong>'+current.skin.pm.length+'/2 步</strong></div></div><a class="secondary" href="#skin">查看护肤步骤</a></article></div>'+
-    '<div class="section-head"><h2>快速入口</h2></div><div class="quickbar">'+btn('记一组训练','add-set','quick','dumbbell')+btn('记一餐','pick-meal','quick','bowl')+btn('早间护肤','go-am','quick','sun')+btn('晚间护肤','go-pm','quick','moon')+'</div>';
+    '';
 }
 function workout() { return trainingView(); }
 function meals() {
   const log = day().meals;
-  return pageHeading('饮食',fmtDate(selected)+' · 菜单与实际记录')+
-    '<div class="content-grid"><section class="stack">'+mealPlans.map(plan=>{
+  return pageHeading('饮食','')+
+    '<div><section class="stack">'+mealPlans.map(plan=>{
       const actual = log[plan.slot];
       return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small></div><div class="actions">'+
         btn(actual?'编辑记录':'确认这一餐','edit-meal','primary',actual?'edit':'check','data-slot="'+plan.slot+'"')+
         (actual ? btn('撤销记录','remove-meal','secondary','','data-slot="'+plan.slot+'"'):'')+'</div></article>';
-    }).join('')+'</section><aside class="panel"><h2>当日记录</h2><div class="progress-row"><span>已记三餐</span><strong>'+Object.keys(log).length+' / 3</strong></div>'+
-    unit(Object.keys(log).length,3)+'<div class="actions">'+btn('记一餐','pick-meal','secondary','plus')+'</div></aside></div>';
+    }).join('')+'</section></div>';
 }
 function skin() {
   const done = day().skin[period];
   const steps = routines[period];
-  return pageHeading('护肤',fmtDate(selected)+' · 早晚流程')+
+  return pageHeading('护肤','')+
     '<div class="content-grid"><section class="panel"><div class="toggle">'+
     btn('早间','go-am','quiet','sun','aria-pressed="'+(period==='am')+'"')+
     btn('晚间','go-pm','quiet','moon','aria-pressed="'+(period==='pm')+'"')+'</div><div class="line"><h2>'+(period==='am'?'早间护肤':'晚间护肤')+'</h2>'+
@@ -168,8 +169,8 @@ function review() {
   const meals = tracked.reduce((sum,item)=>sum+Object.keys(item.meals).length,0);
   const skin = tracked.reduce((sum,item)=>sum+item.skin.am.length+item.skin.pm.length,0);
   return pageHeading('周回顾',shortDate(days[0])+' 至 '+shortDate(days[6]))+
-    '<div class="cards">'+[['训练',sessions+' 场','已完成训练','dumbbell',''],['饮食',meals+' 餐','已记录餐次','bowl','meals'],['护肤',skin+' 步','已完成步骤','drop','skin']].map(([title,count,description,symbol,theme])=>
-      '<article class="card"><div class="card-name">'+titleIcon(symbol,theme)+title+'</div><h3>'+count+'</h3><p>'+description+'</p></article>').join('')+'</div>'+
+    '<div class="cards">'+[['训练',sessions+' 场','dumbbell',''],['饮食',meals+' 餐','bowl','meals'],['护肤',skin+' 步','drop','skin']].map(([title,count,symbol,theme])=>
+      '<article class="card"><div class="card-name">'+titleIcon(symbol,theme)+title+'</div><h3>'+count+'</h3></article>').join('')+'</div>'+
     '<div class="section-head"><h2>每日记录</h2></div><div class="panel">'+days.map(date=>{
       const item = day(date);
       return '<div class="line"><strong>'+fmtDate(date)+'</strong><span class="muted">'+(todayTrainings(date).length?'训练 '+todayTrainings(date).length+' 场 · ':'')+Object.keys(item.meals).length+' 餐 · '+(item.skin.am.length+item.skin.pm.length)+' 步</span>'+
@@ -225,6 +226,7 @@ const actions = {
     openDialog('快速记录','<div class="actions">'+btn('记一组训练','add-set','secondary','dumbbell')+btn('记一餐','pick-meal','secondary','bowl')+btn('早间护肤','go-am','secondary','sun')+btn('晚间护肤','go-pm','secondary','moon')+'</div>');
   },
   ...trainingActions,
+  ...trainingToolActions,
   'pick-meal'() {
     openDialog('选择餐次','<div class="actions">'+mealPlans.map(plan=>btn(plan.slot,'edit-meal','secondary','','data-slot="'+plan.slot+'"')).join('')+'</div>');
   },
@@ -255,6 +257,7 @@ const actions = {
 const forms = {
   date(data){selected=data.get('date');if(trainingTab==='session') trainingTab='overview';render();},
   ...trainingForms,
+  ...trainingToolForms,
   'edit-meal'(data){
     const name=data.get('name').trim();
     if(!name){
@@ -271,9 +274,11 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('[data-do]');
   if(button && !button.disabled) actions[button.dataset.do]?.(button);
 });
-modal.addEventListener('submit',event=>{
+document.addEventListener('submit',event=>{
+  const submit=forms[event.target.dataset.form];
+  if(!submit) return;
   event.preventDefault();
-  if(forms[event.target.dataset.form]?.(new FormData(event.target))!==false) closeDialog();
+  if(submit(new FormData(event.target))!==false && modal.contains(event.target)) closeDialog();
 });
 modal.addEventListener('input',event=>event.target.setCustomValidity?.(''));
 modal.addEventListener('close',()=>{ if(opener?.isConnected) opener.focus(); });
