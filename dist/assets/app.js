@@ -43,6 +43,27 @@ try { records = JSON.parse(localStorage.getItem(key) || '{}') || {}; }
 catch { savingAvailable = false; }
 if (typeof records !== 'object' || Array.isArray(records)) records = {};
 
+function correctMilletRiceRecord() {
+  const marker = key + ':millet-rice-correction';
+  try {
+    if (localStorage.getItem(marker)) return;
+    const meals = Object.values(records).flatMap(day=>Object.values(day?.meals || {}));
+    const matches = meals.filter(meal=>Array.isArray(meal?.nutrition) &&
+      meal.nutrition.some(item=>item?.name?.trim()==='金包银炒饭'));
+    if (matches.length!==1) return;
+    const [meal] = matches;
+    const dishes = meal.nutrition.filter(item=>item?.name?.trim()==='金包银炒饭');
+    if (dishes.length!==1) return;
+    Object.assign(dishes[0],{name:'小米杂粮饭',grams:150,carbs:38.9,protein:4.7,fat:1});
+    meal.name = meal.nutrition.map(item=>item.name).join('、').slice(0,80);
+    meal.amount = meal.nutrition.reduce((sum,item)=>sum+item.grams,0).toFixed(1)+' g';
+    localStorage.setItem(key,JSON.stringify(records));
+    localStorage.setItem(marker,'1');
+  } catch { /* Local storage may be unavailable. */ }
+}
+correctMilletRiceRecord();
+
+
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth()+1, date.getDate()]
     .map((part,index)=>String(part).padStart(index ? 2 : 4,'0')).join('-');
