@@ -14,7 +14,7 @@ async function analyze(request, env) {
   const nutrients = ['grams','carbs','protein','fat'];
   const properties = Object.fromEntries(nutrients.map(key=>[key,{type:'NUMBER'}]));
   properties.name = {type:'STRING'};
-  const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent',{
+  const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent',{
     method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
     signal:AbortSignal.timeout(25000),
     body:JSON.stringify({contents:[{parts:[
