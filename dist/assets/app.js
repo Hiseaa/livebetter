@@ -197,7 +197,7 @@ function mealPhotoFields(items) {
     '<div class="fields">'+label('菜名','<input name="dishName" maxlength="80" required value="'+escape(item.name)+'">')+
     '<div class="meal-photo-inputs">'+[['grams','份量'],...mealMacros].map(([key,title])=>
       label(title+' (g)','<input type="number" name="'+key+'" min="0" max="5000" step="0.1" required value="'+Math.round(item[key]*10)/10+'">')
-    ).join('')+'</div></div></details>').join('')+'</div>';
+    ).join('')+label('热量 (kcal)','<input name="kcal" type="number" min="0" max="30000" step="1" placeholder="按碳蛋脂折算" value="'+(Number.isFinite(item.kcal)?Math.round(item.kcal):'')+'">')+'</div></div></details>').join('')+'</div>';
 }
 modal.addEventListener('input',event=>{
   const formNode=event.target.closest('[data-form="meal-photo-save"]');
@@ -271,7 +271,7 @@ async function analyzeMealPhoto(event) {
 }
 function mealPhotoSummary(items) {
   if (!items?.length) return '';
-  return '<small>'+[['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']].map(([key,title])=>
+  return '<small>'+Math.round(items.reduce((sum,item)=>sum+foodCalories(item),0))+' kcal · '+[['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']].map(([key,title])=>
     title+' '+Math.round(items.reduce((total,item)=>total+item[key],0)*10)/10+' g'
   ).join(' · ')+' · 估算</small>';
 }
@@ -279,88 +279,153 @@ document.addEventListener('submit',analyzeMealPhoto);
 const mealPlanKey = key+':nutrition-schedule';
 const extraMealPlans = [{slot:'练前餐',name:'练前餐',note:''},{slot:'其他',name:'加餐、饮品或零食',note:''}];
 const allMealPlans = [...mealPlans,...extraMealPlans];
-const nutritionWeek = ['周一','周二','周三','周四','周五','周六','周日'];
 const dayLabels = {strength:'力训日',rest:'休息日'};
-const nutritionDefaults = {
-  strength: {'早餐':[40,20,12],'午餐':[45,35,20],'练前餐':[28,0,0],'晚餐':[60,38,18],'其他':[19,7,10]},
-  rest: {'早餐':[40,20,12],'午餐':[50,35,20],'晚餐':[45,38,18],'其他':[15,7,10]},
+const presets = {strength:[191.7,99.4,60],rest:[149.1,99.4,60]};
+const mealShares = {
+  strength:{早餐:[20,20],午餐:[20,30],练前餐:[15,0],晚餐:[35,30],其他:[10,20]},
+  rest:{早餐:[20,20],午餐:[35,30],晚餐:[35,30],其他:[10,20]},
 };
-let nutritionPlan = {week:nutritionWeek.map(()=>false),targets:structuredClone(nutritionDefaults)};
+// Each token encodes carbon/protein tenths. Rows are 60–130 kg; columns 160–190 cm.
+const coefficientTables = {
+  strength:[
+    '2614','2614 2614','2513 2514 2614 2714','2413 2513 2514 2614 2714','2413 2413 2513 2514 2614 2614',
+    '2312 2413 2413 2513 2514 2614 2614','2312 2312 2413 2413 2513 2514 2614','2212 2312 2312 2413 2413 2513 2513',
+    '2212 2212 2312 2312 2413 2413 2513','2112 2212 2212 2312 2312 2413 2413','2111 2212 2212 2212 2312 2313 2413',
+    '2111 2111 2212 2212 2212 2312 2313','1910 2011 2011 2111 2111 2111 2212','1910 2011 2011 2011 2111 2111 2112','1910 1910 2011 2011 2011 2111 2111',
+  ],
+  rest:[
+    '2014','1914 2014','1913 2014 2014 2114','1913 1913 2014 2114 2114','1913 1913 2013 2014 2114 2114',
+    '1812 1913 1913 2013 2014 2114 2214','1812 1912 1913 2013 2013 2114 2114','1812 1812 1912 1913 2013 2013 2113',
+    '1812 1812 1912 1912 2013 2013 2113','1812 1812 1912 1912 1912 2013 2013','1811 1812 1812 1912 1912 2013 2013',
+    '1711 1811 1812 1912 1912 1912 2013','1610 1611 1711 1711 1811 1811 1812','1610 1611 1711 1711 1811 1811 1812','1610 1610 1711 1711 1711 1811 1811',
+  ],
+};
+const caloriesFromMacros = ([carbs,protein,fat])=>carbs*4+protein*4+fat*9;
+const foodCalories = item=>Number.isFinite(item.kcal)?item.kcal:caloriesFromMacros([item.carbs||0,item.protein||0,item.fat||0]);
+const nutritionRound = value=>Math.round((value+Number.EPSILON)*10)/10;
+const defaultProfile={height:173.5,weight:71,age:27,sex:'male',experience:'beginner',cardio:0,activity:0.7,deficit:20,reserve:20};
+let nutritionState={profile:defaultProfile,history:{'0000-00-00':{goals:structuredClone(presets),energy:{},shares:structuredClone(mealShares)}}};
 try {
-  const stored=JSON.parse(localStorage.getItem(mealPlanKey));
-  if (stored) {
-    nutritionPlan.week=nutritionWeek.map((_,i)=>stored.week?.[i]===true);
-    for (const [type,slots] of Object.entries(nutritionDefaults)) {
-      for (const slot of Object.keys(slots)) {
-        const row=stored.targets?.[type]?.[slot];
-        if (Array.isArray(row) && row.length===3 && row.every(value=>Number.isFinite(value) && value>=0 && value<=5000)) nutritionPlan.targets[type][slot]=row;
-      }
+  const saved=JSON.parse(localStorage.getItem(mealPlanKey));
+  if (saved?.history) nutritionState=saved;
+  else if (saved?.targets) {
+    for (const type of Object.keys(presets)) {
+      const rows=Object.values(saved.targets[type]||{});
+      if (rows.length && rows.every(row=>Array.isArray(row)&&row.length===3&&row.every(Number.isFinite)))
+        nutritionState.history['0000-00-00'].goals[type]=rows.reduce((sum,row)=>sum.map((n,i)=>n+row[i]),[0,0,0]);
     }
   }
-} catch { /* Use defaults if local settings are unavailable. */ }
-function nutritionDayType(date) {
-  const weekday=(new Date(date+'T12:00:00').getDay()+6)%7;
-  return nutritionPlan.week[weekday]?'strength':'rest';
+  if (!trainingPrefs.week && Array.isArray(saved?.week)) {
+    const next={...trainingPrefs,week:saved.week.map(active=>active?'strength':'rest')};
+    localStorage.setItem(prefsKey,JSON.stringify(next));
+    trainingPrefs=next;
+  }
+} catch { /* Defaults are available without storage. */ }
+function nutritionDayType(date) {return trainingDayType(date)==='strength'?'strength':'rest';}
+function nutritionConfig(date) {
+  const effective=Object.keys(nutritionState.history).filter(day=>day<=date).sort().at(-1);
+  return nutritionState.history[effective];
+}
+function nutritionCoefficients(type,profile) {
+  const {height,weight,sex}=profile;
+  if (sex!=='male'||height<160||height>190||weight<60||weight>130) return null;
+  const row=Math.round((weight-60)/5), col=Math.round((height-160)/5);
+  const token=coefficientTables[type][row].split(' ')[col];
+  return token?{height:160+col*5,weight:60+row*5,values:[Number(token.slice(0,2))/10,Number(token.slice(2))/10]}:null;
+}
+function nutritionSuggestion(profile,method) {
+  const {height,weight,age,sex,experience,cardio,activity,deficit,reserve}=profile;
+  const fat=sex==='female'?50:weight>=120?70:60;
+  const bmr=9.99*weight+6.25*height-4.92*age+(sex==='female'?-161:5);
+  const perSession=(sex==='female'?100:150)+({beginner:0,intermediate:50,advanced:100}[experience]||0);
+  const base=bmr/activity+cardio/7;
+  const factor=(1-deficit/100)*(1-reserve/100);
+  const energy={strength:base*factor+perSession*factor,rest:base*factor};
+  if (method==='energy') {
+    const strengthRemainder=energy.strength-fat*9;
+    const protein=strengthRemainder*.36/4;
+    const restCarbs=(energy.rest-fat*9-protein*4)/4;
+    if (strengthRemainder<0||restCarbs<0) return null;
+    return {goals:{strength:[strengthRemainder*.64/4,protein,fat],rest:[restCarbs,protein,fat]},energy,bmr};
+  }
+  const matches=Object.fromEntries(Object.keys(presets).map(type=>[type,nutritionCoefficients(type,profile)]));
+  if (Object.values(matches).some(match=>!match)) return null;
+  return {goals:Object.fromEntries(Object.entries(matches).map(([type,match])=>[type,[...match.values.map(value=>value*weight),fat]])),energy:{},bmr,matches};
 }
 function nutritionSlots(date) {
-  const type=nutritionDayType(date);
-  return [mealPlans[0],mealPlans[1],
-    ...(type==='strength'||day(date).meals['练前餐']?[extraMealPlans[0]]:[]),
-    mealPlans[2],extraMealPlans[1]];
+  return [mealPlans[0],mealPlans[1],...(nutritionDayType(date)==='strength'||day(date).meals['练前餐']?[extraMealPlans[0]]:[]),mealPlans[2],extraMealPlans[1]];
 }
-function nutritionTotal(targets) {
-  return Object.values(targets).reduce((sum,row)=>sum.map((value,i)=>value+row[i]),[0,0,0]);
-}
-function macroGoalText(values) {
-  return mealMacros.map(([,title],i)=>title+' '+mealMeasure(values[i])).join(' · ');
-}
-function dailyNutrition(log,type) {
-  const targets=nutritionTotal(nutritionPlan.targets[type]);
+function dailyNutrition(log,type,config) {
+  const goals=config.goals[type];
   const dishes=Object.values(log).flatMap(meal=>Array.isArray(meal?.nutrition)?meal.nutrition:[]);
+  const metrics=[['热量',dishes.reduce((sum,item)=>sum+foodCalories(item),0),config.energy[type]??caloriesFromMacros(goals),' kcal'],
+    ...mealMacros.map(([key,title],i)=>[title,dishes.reduce((sum,item)=>sum+(Number.isFinite(item?.[key])?item[key]:0),0),goals[i],' g'])];
   const missing=Object.values(log).some(meal=>!meal?.nutrition?.length);
-  return '<section class="panel nutrition-overview"><div class="line"><h2>今日碳蛋脂</h2>'+badge(dayLabels[type],'done')+'</div>'+
-    '<div class="daily-macros">'+mealMacros.map(([key,title],i)=>{
-      const actual=dishes.reduce((sum,item)=>sum+(Number.isFinite(item?.[key])?item[key]:0),0);
-      const goal=targets[i];
+  return '<section class="panel nutrition-overview"><div class="line"><h2>每日摄入</h2>'+badge(dayLabels[type],'done')+'</div>'+
+    '<div class="daily-macros nutrition-four">'+metrics.map(([title,actual,goal,unit])=>{
       const percent=goal?Math.round(actual/goal*100):null;
-      return '<div><span>'+title+'</span><strong>'+(percent===null?'—':percent+'%')+'</strong><small>'+mealMeasure(actual)+' / '+mealMeasure(goal)+'</small>'+
+      const display=unit===' kcal'?Math.round:nutritionRound;
+      return '<div><span>'+title+'</span><strong>'+(percent===null?'—':percent+'%')+'</strong><small>'+display(actual)+' / '+display(goal)+unit+'</small>'+
         (percent===null?'':'<progress max="100" value="'+Math.min(100,percent)+'" aria-label="'+title+'目标进度"></progress>')+'</div>';
     }).join('')+'</div>'+
-    (missing?'<small class="muted">有餐次尚无营养数据，合计仅含已估算食物。</small>':'')+
-    '<div class="actions">'+btn('日型与饮食标准','nutrition-settings','secondary','calendar')+'</div></section>';
+    (missing?'<small class="muted">合计仅含已估算食物。</small>':'')+
+    '<div class="actions">'+btn('饮食目标','nutrition-settings','secondary')+btn('训练周历','edit-week','secondary','calendar')+
+    btn('调整当天','training-day-override','secondary')+'</div></section>';
+}
+function nutritionProfileFields(profile) {
+  const select=(name,title,options)=>label(title,'<select name="'+name+'">'+options.map(([value,caption])=>
+    '<option value="'+value+'"'+(profile[name]===value?' selected':'')+'>'+caption+'</option>').join('')+'</select>');
+  return '<div class="fields two">'+numberField('height','身高 (cm)',profile.height,100,250,.1)+numberField('weight','体重 (kg)',profile.weight,25,350,.1)+
+    numberField('age','年龄',profile.age,18,120)+select('sex','公式参数',[['male','男'],['female','女']])+
+    select('experience','力训经验',[['beginner','新手'],['intermediate','有基础'],['advanced','老手']])+
+    numberField('cardio','每周有氧 (kcal)',profile.cardio,0,10000)+numberField('activity','基础代谢占比',profile.activity,.3,1,.01)+
+    numberField('deficit','目标热量缺口 (%)',profile.deficit,0,60,.1)+numberField('reserve','额外预留 (%)',profile.reserve,0,60,.1)+'</div>'+
+    '<div class="actions">'+btn('按系数表预填','nutrition-calculate','secondary','','data-method="table"')+
+    btn('按热量预填','nutrition-calculate','secondary','','data-method="energy"')+'</div>';
 }
 function nutritionSettingsFields() {
-  const week='<div class="nutrition-week">'+nutritionWeek.map((label,i)=>'<label><input type="checkbox" name="strength-day" value="'+i+'"'+
-    (nutritionPlan.week[i]?' checked':'')+'><span>'+label+'</span></label>').join('')+'</div>';
-  return '<h3>每周力训日</h3>'+week+'<small class="muted">未勾选为休息日，含单纯有氧日。</small>'+
-    Object.entries(nutritionPlan.targets).map(([type,slots])=>'<details class="nutrition-targets"'+(type===nutritionDayType(selected)?' open':'')+
-      '><summary>'+dayLabels[type]+' <small data-nutrition-total="'+type+'">'+macroGoalText(nutritionTotal(slots))+'</small></summary>'+
-      '<div class="nutrition-target-grid"><span>餐次</span>'+mealMacros.map(([,title])=>'<span>'+title+' (g)</span>').join('')+
-      Object.entries(slots).map(([slot,row])=>'<strong>'+slot+'</strong>'+row.map((value,i)=>'<input required type="number" min="0" max="5000" step="0.1" name="'+type+'-'+slot+'-'+i+'" value="'+value+'" aria-label="'+dayLabels[type]+slot+mealMacros[i][1]+'（克）">').join('')).join('')+
-      '</div></details>').join('')+'<p role="status"></p>';
+  const config=nutritionConfig(isoNow());
+  return '<details class="nutrition-targets"><summary>个人状态与计算</summary>'+nutritionProfileFields(nutritionState.profile)+'</details>'+
+    Object.keys(dayLabels).map(type=>'<details class="nutrition-targets"'+(type===nutritionDayType(selected)?' open':'')+'><summary>'+dayLabels[type]+'</summary>'+
+      '<div class="fields two">'+mealMacros.map(([,title],i)=>numberField(type+'-goal-'+i,title+' (g)',config.goals[type][i],0,5000,.1)).join('')+
+      label('热量目标 (kcal)','<input type="number" name="'+type+'-kcal" min="0" max="30000" step="1" placeholder="按碳蛋脂折算" value="'+(config.energy[type]??'')+'">')+'</div>'+
+      '<p data-energy-summary="'+type+'"></p>'+
+      '<div class="nutrition-target-grid nutrition-share-grid"><span>餐次</span><span>碳水 %</span><span>蛋白质 %</span>'+
+      Object.entries(config.shares[type]).map(([slot,row])=>'<strong>'+slot+'</strong>'+row.map((value,i)=>
+        '<input required type="number" min="0" max="100" step=".1" name="'+type+'-'+slot+'-'+i+'" value="'+value+'" aria-label="'+slot+mealMacros[i][1]+'占比">').join('')).join('')+'</div></details>').join('')+'<p role="status"></p>';
 }
-function nutritionTargetsFromForm(data) {
-  return Object.fromEntries(Object.entries(nutritionDefaults).map(([type,slots])=>[type,Object.fromEntries(
-    Object.keys(slots).map(slot=>[slot,mealMacros.map((_,i)=>Number(data.get(type+'-'+slot+'-'+i)))])
-  )]));
+function profileFromForm(data) {
+  return Object.fromEntries(Object.entries(defaultProfile).map(([key,value])=>[key,typeof value==='number'?Number(data.get(key)):data.get(key)]));
+}
+function refreshEnergySummary(editor) {
+  for (const type of Object.keys(dayLabels)) {
+    const values=presets[type].map((_,i)=>Number(editor.elements[type+'-goal-'+i].value));
+    const kcal=Math.round(caloriesFromMacros(values));
+    const manual=editor.elements[type+'-kcal'].value;
+    const difference=manual===''?0:Number(manual)-kcal;
+    editor.querySelector('[data-energy-summary="'+type+'"]').textContent='碳蛋脂折算 '+kcal+' kcal'+
+      (difference?' · 热量目标差 '+(difference>0?'+':'')+difference+' kcal':'');
+  }
 }
 modal.addEventListener('input',event=>{
   const editor=event.target.closest('[data-form="nutrition-settings"]');
-  if (!editor) return;
-  const targets=nutritionTargetsFromForm(new FormData(editor));
-  editor.querySelectorAll('[data-nutrition-total]').forEach(node=>{
-    node.textContent=macroGoalText(nutritionTotal(targets[node.dataset.nutritionTotal]));
-  });
+  if(editor) refreshEnergySummary(editor);
 });
-
+modal.addEventListener('invalid',event=>{
+  if(event.target.form?.dataset.form==='nutrition-settings') {
+    const details=event.target.closest('details');
+    if(details) details.open=true;
+  }
+},true);
 function meals() {
   const log = day().meals;
   const type=nutritionDayType(selected);
-  const targets=nutritionPlan.targets[type];
-  return pageHeading('饮食','')+dailyNutrition(log,type)+
+  const config=nutritionConfig(selected);
+  const shares=config.shares[type];
+  return pageHeading('饮食','')+dailyNutrition(log,type,config)+
     '<div><section class="stack">'+nutritionSlots(selected).map(plan=>{
       const actual = log[plan.slot];
-      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+(targets[plan.slot]?'<small class="meal-target">目标 · '+macroGoalText(targets[plan.slot])+'</small>':'')+'</div><div class="meal-action-grid">'+
+      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+(shares[plan.slot]?'<small class="meal-target">'+(plan.slot==='其他'?'预留':'目标')+' · 碳水 '+mealMeasure(config.goals[type][0]*shares[plan.slot][0]/100)+' · 蛋白质 '+mealMeasure(config.goals[type][1]*shares[plan.slot][1]/100)+'</small>':'')+'</div><div class="meal-action-grid">'+
         [['编辑','edit-meal','<path d="m4 20 1-5L16 4l4 4L9 19Z M14 6l4 4"/>'],['上传','meal-photo','<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-4 3 2 4-5 4 4"/>'],['撤销','remove-meal','<path d="m9 5-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-3"/>']].map(([title,action,shape])=>btn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+shape+'</svg><span>'+title+'</span>',action,'secondary meal-action','','data-slot="'+plan.slot+'"'+(!actual&&action==='remove-meal'?' disabled':''))).join('')+'</div></article>';
     }).join('')+'</section></div>';
 }
@@ -426,7 +491,28 @@ function form(action,fields,description='') {
 }
 function label(text,control) { return '<label>'+text+control+'</label>'; }
 const actions = {
-  'nutrition-settings'() {openDialog('日型与饮食标准',form('nutrition-settings',nutritionSettingsFields()));},
+  'nutrition-settings'() {
+    openDialog('饮食目标',form('nutrition-settings',nutritionSettingsFields()));
+    refreshEnergySummary(modal.querySelector('form'));
+  },
+  'nutrition-calculate'(button) {
+    const editor=button.form;
+    const profileFields=Object.keys(defaultProfile).map(key=>editor.elements[key]);
+    const invalid=profileFields.find(field=>!field.checkValidity());
+    if (invalid) {invalid.reportValidity();return;}
+    const suggestion=nutritionSuggestion(profileFromForm(new FormData(editor)),button.dataset.method);
+    const status=editor.querySelector('[role=status]');
+    if (!suggestion) {
+      status.textContent=button.dataset.method==='table'?'当前资料没有匹配的表格档位，可改用热量法或手填。':'当前热量不足以完成碳蛋脂分配，请调整系数或手填。';
+      return;
+    }
+    for (const [type,values] of Object.entries(suggestion.goals)) {
+      values.forEach((value,i)=>{editor.elements[type+'-goal-'+i].value=nutritionRound(value);});
+      editor.elements[type+'-kcal'].value=suggestion.energy[type]===undefined?'':Math.round(suggestion.energy[type]);
+    }
+    refreshEnergySummary(editor);
+    status.textContent=suggestion.matches?Object.entries(suggestion.matches).map(([type,match])=>dayLabels[type]+' '+match.height+' cm / '+match.weight+' kg · '+match.values.join(' / ')+' g/kg').join('；'):'基础代谢约 '+Math.round(suggestion.bmr)+' kcal，已预填两种日型目标。';
+  },
   date() {
     openDialog('选择日期',form('date','<div class="fields">'+label('日期','<input type="date" name="date" value="'+selected+'" required>')+'</div>'));
   },
@@ -511,10 +597,15 @@ const actions = {
   },
   close:closeDialog,
 };
+modal.addEventListener('input',event=>{
+  if (!['name','grams'].includes(event.target.name)) return;
+  const row=event.target.closest('[data-food-row]');
+  if (row) row.querySelector('[name=kcal]').value='';
+});
 function manualFoodRow(item={}) {
   return '<div class="fields manual-food-row" data-food-row>'+label('名称','<input name="name" maxlength="80" required value="'+escape(item.name)+'">')+
     label('克数','<input name="grams" type="number" min="0.1" max="5000" step="0.1" required value="'+(item.grams===undefined?'':Math.round(item.grams*10)/10)+'">')+
-    btn('删除','delete-food','quiet')+'</div>';
+    btn('删除','delete-food','quiet')+'<details class="manual-food-energy"><summary>热量</summary>'+label('热量 (kcal)','<input name="kcal" type="number" min="0" max="30000" step="1" placeholder="自动估算" value="'+(Number.isFinite(item.kcal)?Math.round(item.kcal):'')+'">')+'</details></div>';
 }
 document.addEventListener('submit',async event=>{
   const formNode=event.target;
@@ -527,7 +618,7 @@ document.addEventListener('submit',async event=>{
   const names=data.getAll('name').map(name=>name.trim()), grams=data.getAll('grams').map(Number);
   if (names.some(name=>!name)) {status.textContent='请输入食物名称';return;}
   const original=formNode.importedNutrition ?? day().meals[slot]?.nutrition ?? [];
-  const nutrition=names.map((name,i)=>original.find(item=>item.name===name && Math.round(item.grams*10)/10===grams[i]) || {name,grams:grams[i]});
+  const nutrition=names.map((name,i)=>({...original.find(item=>item.name===name && Math.round(item.grams*10)/10===grams[i]),name,grams:grams[i]}));
   const pending=nutrition.filter(item=>item.carbs===undefined);
   fieldset.disabled=true;
   try {
@@ -539,6 +630,7 @@ document.addEventListener('submit',async event=>{
       pending.forEach((item,i)=>Object.assign(item,result.items[i]));
     }
     if (!formNode.isConnected || !modal.open || selected!==date) return;
+    data.getAll('kcal').forEach((value,i)=>{if(value!=='') nutrition[i].kcal=Number(value);});
     change(day=>{
       if (!nutrition.length) {delete day.meals[slot];return;}
       day.meals[slot]={name:nutrition.map(item=>item.name).join('、').slice(0,80),
@@ -552,11 +644,22 @@ document.addEventListener('submit',async event=>{
 
 const forms = {
   'nutrition-settings'(data) {
-    const week=nutritionWeek.map((_,i)=>data.getAll('strength-day').includes(String(i)));
-    const targets=nutritionTargetsFromForm(data);
-    try {localStorage.setItem(mealPlanKey,JSON.stringify({week,targets}));}
+    const goals={},energy={},shares={};
+    for (const [type,slots] of Object.entries(mealShares)) {
+      goals[type]=presets[type].map((_,i)=>Number(data.get(type+'-goal-'+i)));
+      const kcal=data.get(type+'-kcal');
+      if (kcal!=='') energy[type]=Number(kcal);
+      shares[type]=Object.fromEntries(Object.keys(slots).map(slot=>[slot,[0,1].map(i=>Number(data.get(type+'-'+slot+'-'+i)))]));
+      const rows=Object.values(shares[type]);
+      if ([0,1].some(i=>Math.abs(rows.reduce((sum,row)=>sum+row[i],0)-100)>0.001)) {
+        modal.querySelector('[role=status]').textContent=dayLabels[type]+'的碳水和蛋白质占比都须分别加到 100%。';
+        return false;
+      }
+    }
+    const next={profile:profileFromForm(data),history:{...nutritionState.history,[isoNow()]:{goals,energy,shares}}};
+    try {localStorage.setItem(mealPlanKey,JSON.stringify(next));}
     catch {modal.querySelector('[role=status]').textContent='无法保存设置，请检查浏览器存储。';return false;}
-    nutritionPlan={week,targets};
+    nutritionState=next;
     render();
   },
   date(data){selected=data.get('date');if(trainingTab==='session') trainingTab='overview';render();},
@@ -573,7 +676,8 @@ const forms = {
       input.reportValidity();
       return false;
     }
-    const nutrition=draft.items.map((item,i)=>({name:names[i],...Object.fromEntries(Object.entries(fields).map(([key,values])=>[key,values[i]]))}));
+    const energy=data.getAll('kcal');
+    const nutrition=draft.items.map((item,i)=>({name:names[i],...Object.fromEntries(Object.entries(fields).map(([key,values])=>[key,values[i]])),...(energy[i]!==''?{kcal:Number(energy[i])}:{})}));
     const name=nutrition.map(item=>item.name).join('、').slice(0,80);
     const amount=nutrition.reduce((sum,item)=>sum+item.grams,0).toFixed(1)+' g';
     change(item=>{item.meals[draft.slot]={name,amount,nutrition};},'已保存餐照估算');

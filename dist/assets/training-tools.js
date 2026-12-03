@@ -66,12 +66,18 @@ function plannedExercises(index) {
   const ordered = [...saved.map(row=>row.name),...chosen.filter(name=>!saved.some(row=>row.name===name))];
   return ordered.filter(name=>chosen.includes(name)).map(name=>saved.find(row=>row.name===name)||catalog.find(row=>row.name===name));
 }
+function trainingDayType(date) {
+  const history=trainingPrefs.weekHistory;
+  const version=history&&Object.keys(history).filter(day=>day<=date).sort().at(-1);
+  const week=version?history[version]:trainingPrefs.week;
+  return trainingPrefs.dayOverrides?.[date] || week?.[(parseDate(date).getDay()+6)%7] || '';
+}
 function trainingPlanLabel(date) {
-  return {strength:'无氧',cardio:'有氧',rest:'休息'}[trainingPrefs.week?.[(parseDate(date).getDay()+6)%7]] || '';
+  return {strength:'力训',cardio:'有氧',rest:'休息'}[trainingDayType(date)] || '';
 }
 function planControls() {
   return '<section class="panel"><div class="line"><div><h2>每周安排</h2><p>'+escape(trainingPlanLabel(selected)||'未安排')+' · '+fmtDate(selected)+'</p></div>'+
-    btn('编辑','edit-week','quiet','calendar')+'</div><div class="plan-days">'+week(selected).map((date,index)=>
+    '<div class="actions">'+btn('编辑','edit-week','quiet','calendar')+btn('调整当天','training-day-override','quiet')+'</div></div><div class="plan-days">'+week(selected).map((date,index)=>
       '<span'+(date===selected?' class="current"':'')+'><b>周'+weekNames[index]+'</b><span>'+escape(trainingPlanLabel(date)||'—')+'</span></span>').join('')+'</div></section>';
 }
 function gymSession(session) {
@@ -183,6 +189,12 @@ const trainingToolActions = {
     if(!templateDraft.length){toast('本场没有可保存的动作。');return;}
     templateEditor(session.split,templateDraft);
   },
+  'training-day-override'() {
+    const current=trainingPrefs.dayOverrides?.[selected] || '';
+    const options=[['','按周计划'],['strength','力训'],['cardio','有氧'],['rest','休息']];
+    openDialog('调整 '+fmtDate(selected),form('training-day-override','<input type="hidden" name="date" value="'+escape(selected)+'"><div class="fields">'+
+      label('当天安排','<select name="type">'+options.map(([value,title])=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+title+'</option>').join('')+'</select>')+'</div>'));
+  },
   'edit-week'() {
     openDialog('每周安排',form('week-plan','<div class="fields">'+weekNames.map((name,index)=>
       label('周'+name,'<select name="day'+index+'">'+[['','未安排'],['strength','无氧'],['cardio','有氧'],['rest','休息']].map(([value,title])=>
@@ -280,7 +292,22 @@ const trainingToolForms={
     }
     return applyPrefs(prefs=>{(prefs.templates??={})[index]=rows.sort((a,b)=>a.order-b.order);});
   },
-  'week-plan'(data) {return applyPrefs(prefs=>{prefs.week=weekNames.map((_,i)=>data.get('day'+i));});},
+  'week-plan'(data) {
+    return applyPrefs(prefs=>{
+      const week=weekNames.map((_,i)=>data.get('day'+i));
+      prefs.weekHistory={...(prefs.weekHistory||{'0000-00-00':prefs.week||[]}),[isoNow()]:week};
+      prefs.week=week;
+    });
+  },
+  'training-day-override'(data) {
+    const date=data.get('date'), type=data.get('type');
+    if (date!==selected || !['','strength','cardio','rest'].includes(type)) return false;
+    return applyPrefs(prefs=>{
+      prefs.dayOverrides={...prefs.dayOverrides};
+      if (type) prefs.dayOverrides[date]=type;
+      else delete prefs.dayOverrides[date];
+    });
+  },
   'gym-set'(data) {
     const session=sessionsFor(selected).find(item=>item.id===trainingId);
     const exercise=activeExercise(session);
