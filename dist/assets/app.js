@@ -65,7 +65,7 @@ correctMilletRiceRecord();
 
 function addDecember3Breakfast() {
   const date = '2026-12-03';
-  const marker = key + ':breakfast:' + date;
+  const marker = key + ':breakfast-restored:' + date;
   try {
     if (localStorage.getItem(marker)) return;
     const nutrition = [
@@ -75,6 +75,10 @@ function addDecember3Breakfast() {
       {name:'茶叶蛋（1 个）',grams:50,carbs:0.6,protein:6.3,fat:5.3},
     ];
     const current = records[date] || {workout:null,meals:{},skin:{am:[],pm:[]}};
+    if (current.meals?.[mealPlans[0].slot]) {
+      localStorage.setItem(marker,'1');
+      return;
+    }
     const meal = {name:'脱脂牛奶、燕麦、蓝莓、茶叶蛋',amount:'300 ml · 40 g · 50 g · 1 个',nutrition};
     const updated = {...current,meals:{...current.meals,[mealPlans[0].slot]:meal}};
     localStorage.setItem(key,JSON.stringify({...records,[date]:updated}));
@@ -375,7 +379,20 @@ const actions = {
     const weight=meal?.amount?.match(/^([0-9.]+) *g$/i);
     const items=meal?.nutrition?.length?meal.nutrition:[{name:meal?.name,grams:weight?Number(weight[1]):undefined}];
     openDialog(slot+' · 编辑','<form data-form="manual-meal" data-slot="'+escape(slot)+'"><fieldset class="manual-meal"><div data-food-rows>'+items.map(manualFoodRow).join('')+
-      '</div><div class="actions">'+btn('添加食物','add-food','secondary')+'<button type="submit" class="primary">估算并保存</button></div></fieldset><p role="status"></p></form>');
+      '</div><div class="actions">'+btn('添加食物','add-food','secondary')+btn('导入昨天','import-yesterday-meal','secondary')+'<button type="submit" class="primary">估算并保存</button></div></fieldset><p role="status"></p></form>');
+  },
+  'import-yesterday-meal'(button) {
+    const editor=button.form;
+    const yesterday=new Date(selected+'T12:00:00');
+    yesterday.setDate(yesterday.getDate()-1);
+    const previous=day(dateKey(yesterday)).meals[editor.dataset.slot];
+    const status=editor.querySelector('[role=status]');
+    if (!previous) {status.textContent='昨天这个餐次没有记录';return;}
+    const weight=previous.amount?.match(/^([0-9.]+) *g$/i);
+    const items=previous.nutrition?.length ? previous.nutrition : [{name:previous.name,grams:weight?Number(weight[1]):undefined}];
+    editor.importedNutrition=previous.nutrition || [];
+    editor.querySelector('[data-food-rows]').innerHTML=items.map(manualFoodRow).join('');
+    status.textContent='已带入昨天的记录，保存后生效';
   },
   'add-food'(button) {
     const rows=button.form.querySelector('[data-food-rows]');
@@ -392,7 +409,15 @@ const actions = {
     add.focus();
   },
   'remove-meal'(button) {
-    change(item=>{delete item.meals[button.dataset.slot];},'已撤销餐次记录');
+    const slot=button.dataset.slot;
+    if (!day().meals[slot]) return;
+    openDialog('撤销'+escape(slot)+'记录？','<p>确认后会清除这餐的食物和营养记录。</p><div class="actions">'+
+      btn('取消','close','secondary')+btn('确认撤销','confirm-remove-meal','primary','','data-slot="'+escape(slot)+'" data-date="'+escape(selected)+'"')+'</div>');
+  },
+  'confirm-remove-meal'(button) {
+    if (button.dataset.date!==selected) return;
+    change(item=>{delete item.meals[button.dataset.slot];},'已撤销该餐记录');
+    closeDialog();
   },
   'go-am'(){period='am';closeDialog();go('skin');},
   'go-pm'(){period='pm';closeDialog();go('skin');},
@@ -421,7 +446,7 @@ document.addEventListener('submit',async event=>{
   const status=formNode.querySelector('[role=status]');
   const names=data.getAll('name').map(name=>name.trim()), grams=data.getAll('grams').map(Number);
   if (names.some(name=>!name)) {status.textContent='请输入食物名称';return;}
-  const original=day().meals[slot]?.nutrition || [];
+  const original=formNode.importedNutrition ?? day().meals[slot]?.nutrition ?? [];
   const nutrition=names.map((name,i)=>original.find(item=>item.name===name && Math.round(item.grams*10)/10===grams[i]) || {name,grams:grams[i]});
   const pending=nutrition.filter(item=>item.carbs===undefined);
   fieldset.disabled=true;

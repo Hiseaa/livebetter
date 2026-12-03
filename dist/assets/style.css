@@ -179,3 +179,7 @@ dialog{width:min(95vw,520px);max-height:90dvh;overflow:auto;border:1px solid var
 .manual-meal{min-width:0;margin:0;padding:0;border:0}
 .manual-food-row{grid-template-columns:minmax(0,1fr) minmax(64px,.45fr) auto;align-items:end}
 .manual-food-row>button{min-height:42px;padding:6px}
+
+.meal-action-grid{gap:6px;margin-top:8px}
+.meal-action-grid .meal-action{flex-direction:row;gap:5px;min-height:42px;padding:5px 3px;font-size:.86rem}
+.meal-action-grid .meal-action svg{width:17px;height:17px;flex:none}
