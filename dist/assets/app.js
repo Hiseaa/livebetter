@@ -146,6 +146,32 @@ function mealPhotoFields(items) {
     ).join('')+'</div></fieldset>').join('');
 }
 let photoDraft;
+async function prepareMealPhoto(file) {
+  const limit = 4_000_000;
+  if (/^image\/(jpeg|png|webp)$/.test(file.type) && file.size <= limit) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const photo = new Image();
+    photo.src = url;
+    try { await photo.decode(); }
+    catch { throw new Error('无法读取这张照片，请换一张 JPG、PNG 或 WebP 图片'); }
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', {alpha:false});
+    for (const edge of [1920, 1280, 960]) {
+      const scale = Math.min(1, edge / Math.max(photo.naturalWidth, photo.naturalHeight));
+      canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+      if (blob && blob.size <= limit) return blob;
+    }
+    throw new Error('这张照片压缩后仍过大，请换一张');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 async function analyzeMealPhoto(event) {
   const formNode = event.target;
   if (formNode.dataset.form !== 'meal-photo-upload') return;
@@ -159,7 +185,9 @@ async function analyzeMealPhoto(event) {
   submit.disabled = true;
   status.textContent = '正在分析餐照…';
   try {
-    const response = await fetch('/api/meal-photo',{method:'POST',body:file});
+    const photo = await prepareMealPhoto(file);
+    if (!formNode.isConnected || !modal.open || selected!==date) return;
+    const response = await fetch('/api/meal-photo',{method:'POST',body:photo});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '分析失败');
     if (!formNode.isConnected || !modal.open || selected!==date) return;
@@ -274,7 +302,7 @@ const actions = {
   'meal-photo'(button) {
     const slot=button.dataset.slot;
     openDialog(slot+' · 上传餐照','<form data-form="meal-photo-upload" data-slot="'+escape(slot)+'"><div class="fields">'+
-      label('餐照','<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>')+
+      label('餐照','<input type="file" name="photo" accept="image/*" required>')+
       '</div><p role="status">照片将发送给 Google Gemini 分析。</p><button class="primary" type="submit">分析餐照</button></form>');
   },
   'meal-photo-edit'(button) {
