@@ -139,13 +139,54 @@ function today() {
     '';
 }
 function workout() { return trainingView(); }
+function mealPhotoFields(items) {
+  return items.map(item=>'<fieldset><legend>'+escape(item.name)+'</legend><div class="fields">'+
+    [['grams','份量'],['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']].map(([key,title])=>
+      label(title+' (g)','<input type="number" name="'+key+'" min="0" max="5000" step="0.1" required value="'+Math.round(item[key]*10)/10+'">')
+    ).join('')+'</div></fieldset>').join('');
+}
+let photoDraft;
+async function analyzeMealPhoto(event) {
+  const formNode = event.target;
+  if (formNode.dataset.form !== 'meal-photo-upload') return;
+  event.preventDefault();
+  const file = formNode.elements.photo.files[0];
+  const slot = formNode.dataset.slot;
+  const date = selected;
+  const status = formNode.querySelector('[role=status]');
+  const submit = formNode.querySelector('[type=submit]');
+  if (!file) return;
+  submit.disabled = true;
+  status.textContent = '正在分析餐照…';
+  try {
+    const response = await fetch('/api/meal-photo',{method:'POST',body:file});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '分析失败');
+    if (!formNode.isConnected || !modal.open || selected!==date) return;
+    photoDraft = {slot,date,items:result.items};
+    openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(result.items),'可修改份量和营养值，确认后计入当天。'));
+  } catch(error) {
+    status.textContent = error instanceof SyntaxError ? '餐照服务暂不可用' : error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+function mealPhotoSummary(items) {
+  if (!items?.length) return '';
+  return '<small>'+[['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']].map(([key,title])=>
+    title+' '+Math.round(items.reduce((total,item)=>total+item[key],0)*10)/10+' g'
+  ).join(' · ')+' · 估算</small>';
+}
+document.addEventListener('submit',analyzeMealPhoto);
 function meals() {
   const log = day().meals;
   return pageHeading('饮食','')+
     '<div><section class="stack">'+mealPlans.map(plan=>{
       const actual = log[plan.slot];
-      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small></div><div class="actions">'+
+      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+'</div><div class="actions">'+
         btn(actual?'编辑记录':'确认这一餐','edit-meal','primary',actual?'edit':'check','data-slot="'+plan.slot+'"')+
+        btn('上传餐照','meal-photo','secondary','bowl','data-slot="'+plan.slot+'"')+
+        (actual?.nutrition?.length ? btn('编辑估算','meal-photo-edit','secondary','edit','data-slot="'+plan.slot+'"'):'')+
         (actual ? btn('撤销记录','remove-meal','secondary','','data-slot="'+plan.slot+'"'):'')+'</div></article>';
     }).join('')+'</section></div>';
 }
@@ -230,6 +271,19 @@ const actions = {
   'pick-meal'() {
     openDialog('选择餐次','<div class="actions">'+mealPlans.map(plan=>btn(plan.slot,'edit-meal','secondary','','data-slot="'+plan.slot+'"')).join('')+'</div>');
   },
+  'meal-photo'(button) {
+    const slot=button.dataset.slot;
+    openDialog(slot+' · 上传餐照','<form data-form="meal-photo-upload" data-slot="'+escape(slot)+'"><div class="fields">'+
+      label('餐照','<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required>')+
+      '</div><p role="status">照片将发送给 Google Gemini 分析。</p><button class="primary" type="submit">分析餐照</button></form>');
+  },
+  'meal-photo-edit'(button) {
+    const slot=button.dataset.slot;
+    const items=day().meals[slot]?.nutrition;
+    if (!items?.length) return;
+    photoDraft={slot,date:selected,items};
+    openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(items)));
+  },
   'edit-meal'(button) {
     const slot=button.dataset.slot;
     const plan=mealPlans.find(meal=>meal.slot===slot);
@@ -258,6 +312,16 @@ const forms = {
   date(data){selected=data.get('date');if(trainingTab==='session') trainingTab='overview';render();},
   ...trainingForms,
   ...trainingToolForms,
+  'meal-photo-save'(data) {
+    const draft=photoDraft;
+    if (!draft || draft.date!==selected) return false;
+    const fields=Object.fromEntries(['grams','carbs','protein','fat'].map(key=>[key,data.getAll(key).map(Number)]));
+    const nutrition=draft.items.map((item,i)=>({name:item.name,...Object.fromEntries(Object.entries(fields).map(([key,values])=>[key,values[i]]))}));
+    const name=nutrition.map(item=>item.name).join('、').slice(0,80);
+    const amount=nutrition.reduce((sum,item)=>sum+item.grams,0).toFixed(1)+' g';
+    change(item=>{item.meals[draft.slot]={name,amount,nutrition};},'已保存餐照估算');
+    photoDraft=null;
+  },
   'edit-meal'(data){
     const name=data.get('name').trim();
     if(!name){
