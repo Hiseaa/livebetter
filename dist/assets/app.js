@@ -63,6 +63,28 @@ function correctMilletRiceRecord() {
 }
 correctMilletRiceRecord();
 
+function addDecember3Breakfast() {
+  const date = '2026-12-03';
+  const marker = key + ':breakfast:' + date;
+  try {
+    if (localStorage.getItem(marker)) return;
+    const nutrition = [
+      {name:'脱脂牛奶（300 ml）',grams:309,carbs:15.3,protein:10.4,fat:0.2},
+      {name:'干燕麦',grams:40,carbs:27.1,protein:5.3,fat:2.6},
+      {name:'蓝莓',grams:50,carbs:7.3,protein:0.4,fat:0.2},
+      {name:'茶叶蛋（1 个）',grams:50,carbs:0.6,protein:6.3,fat:5.3},
+    ];
+    const current = records[date] || {workout:null,meals:{},skin:{am:[],pm:[]}};
+    const meal = {name:'脱脂牛奶、燕麦、蓝莓、茶叶蛋',amount:'300 ml · 40 g · 50 g · 1 个',nutrition};
+    const updated = {...current,meals:{...current.meals,[mealPlans[0].slot]:meal}};
+    localStorage.setItem(key,JSON.stringify({...records,[date]:updated}));
+    records[date] = updated;
+    localStorage.setItem(marker,'1');
+  } catch { /* Local storage may be unavailable. */ }
+}
+addDecember3Breakfast();
+
+
 
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth()+1, date.getDate()]
