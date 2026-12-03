@@ -277,11 +277,8 @@ function meals() {
   return pageHeading('饮食','')+
     '<div><section class="stack">'+mealPlans.map(plan=>{
       const actual = log[plan.slot];
-      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+'</div><div class="actions">'+
-        btn(actual?'编辑记录':'确认这一餐','edit-meal','primary',actual?'edit':'check','data-slot="'+plan.slot+'"')+
-        btn('上传餐照','meal-photo','secondary','bowl','data-slot="'+plan.slot+'"')+
-        (actual?.nutrition?.length ? btn('编辑估算','meal-photo-edit','secondary','edit','data-slot="'+plan.slot+'"'):'')+
-        (actual ? btn('撤销记录','remove-meal','secondary','','data-slot="'+plan.slot+'"'):'')+'</div></article>';
+      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+'</div><div class="meal-action-grid">'+
+        [['编辑','edit-meal','<path d="m4 20 1-5L16 4l4 4L9 19Z M14 6l4 4"/>'],['上传','meal-photo','<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-4 3 2 4-5 4 4"/>'],['撤销','remove-meal','<path d="m9 5-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-3"/>']].map(([title,action,shape])=>btn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+shape+'</svg><span>'+title+'</span>',action,'secondary meal-action','','data-slot="'+plan.slot+'"'+(!actual&&action==='remove-meal'?' disabled':''))).join('')+'</div></article>';
     }).join('')+'</section></div>';
 }
 function skin() {
@@ -371,21 +368,28 @@ const actions = {
       label('餐照','<input type="file" name="photo" accept="image/*" required>')+
       '</div><p role="status">照片将发送给 Google Gemini 分析。</p><button class="primary" type="submit">分析餐照</button></form>');
   },
-  'meal-photo-edit'(button) {
-    const slot=button.dataset.slot;
-    const items=day().meals[slot]?.nutrition;
-    if (!items?.length) return;
-    photoDraft={slot,date:selected,items};
-    openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(items)));
-  },
   'edit-meal'(button) {
     const slot=button.dataset.slot;
-    const plan=mealPlans.find(meal=>meal.slot===slot);
-    if(!plan) return;
-    const actual=day().meals[slot];
-    openDialog((actual?'编辑':'确认')+slot,form('edit-meal','<input type="hidden" name="slot" value="'+slot+'"><div class="fields">'+
-      label('实际吃了什么','<input name="name" maxlength="80" value="'+escape(actual?.name || plan.name)+'" required>')+
-      label('实际份量','<input name="amount" maxlength="120" placeholder="例如 1 份，未知可留空" value="'+escape(actual?.amount || '')+'">')+'</div>','原安排  '+escape(plan.note)));
+    if (!mealPlans.some(plan=>plan.slot===slot)) return;
+    const meal=day().meals[slot];
+    const weight=meal?.amount?.match(/^([0-9.]+) *g$/i);
+    const items=meal?.nutrition?.length?meal.nutrition:[{name:meal?.name,grams:weight?Number(weight[1]):undefined}];
+    openDialog(slot+' · 编辑','<form data-form="manual-meal" data-slot="'+escape(slot)+'"><fieldset class="manual-meal"><div data-food-rows>'+items.map(manualFoodRow).join('')+
+      '</div><div class="actions">'+btn('添加食物','add-food','secondary')+'<button type="submit" class="primary">估算并保存</button></div></fieldset><p role="status"></p></form>');
+  },
+  'add-food'(button) {
+    const rows=button.form.querySelector('[data-food-rows]');
+    if (rows.children.length>=15) {
+      button.form.querySelector('[role=status]').textContent='每餐最多添加 15 项食物';
+      return;
+    }
+    rows.insertAdjacentHTML('beforeend',manualFoodRow());
+    rows.lastElementChild.querySelector('input').focus();
+  },
+  'delete-food'(button) {
+    const add=button.form.querySelector('[data-do="add-food"]');
+    button.closest('[data-food-row]').remove();
+    add.focus();
   },
   'remove-meal'(button) {
     change(item=>{delete item.meals[button.dataset.slot];},'已撤销餐次记录');
@@ -402,6 +406,45 @@ const actions = {
   },
   close:closeDialog,
 };
+function manualFoodRow(item={}) {
+  return '<div class="fields manual-food-row" data-food-row>'+label('名称','<input name="name" maxlength="80" required value="'+escape(item.name)+'">')+
+    label('克数','<input name="grams" type="number" min="0.1" max="5000" step="0.1" required value="'+(item.grams===undefined?'':Math.round(item.grams*10)/10)+'">')+
+    btn('删除','delete-food','quiet')+'</div>';
+}
+document.addEventListener('submit',async event=>{
+  const formNode=event.target;
+  if (formNode.dataset.form!=='manual-meal') return;
+  event.preventDefault();
+  const fieldset=formNode.querySelector('fieldset');
+  if (fieldset.disabled) return;
+  const slot=formNode.dataset.slot, date=selected, data=new FormData(formNode);
+  const status=formNode.querySelector('[role=status]');
+  const names=data.getAll('name').map(name=>name.trim()), grams=data.getAll('grams').map(Number);
+  if (names.some(name=>!name)) {status.textContent='请输入食物名称';return;}
+  const original=day().meals[slot]?.nutrition || [];
+  const nutrition=names.map((name,i)=>original.find(item=>item.name===name && Math.round(item.grams*10)/10===grams[i]) || {name,grams:grams[i]});
+  const pending=nutrition.filter(item=>item.carbs===undefined);
+  fieldset.disabled=true;
+  try {
+    if (pending.length) {
+      status.textContent='正在估算…';
+      const response=await fetch('/api/meal-items',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(pending)});
+      const result=await response.json();
+      if (!response.ok) throw Error(result.error || '估算失败');
+      pending.forEach((item,i)=>Object.assign(item,result.items[i]));
+    }
+    if (!formNode.isConnected || !modal.open || selected!==date) return;
+    change(day=>{
+      if (!nutrition.length) {delete day.meals[slot];return;}
+      day.meals[slot]={name:nutrition.map(item=>item.name).join('、').slice(0,80),
+        amount:mealMeasure(nutrition.reduce((sum,item)=>sum+item.grams,0)),nutrition};
+    },'已保存这餐');
+    closeDialog();
+  } catch(error) {
+    status.textContent=error instanceof SyntaxError?'估算服务暂不可用':error.message;
+  } finally {fieldset.disabled=false;}
+});
+
 const forms = {
   date(data){selected=data.get('date');if(trainingTab==='session') trainingTab='overview';render();},
   ...trainingForms,
@@ -422,17 +465,6 @@ const forms = {
     const amount=nutrition.reduce((sum,item)=>sum+item.grams,0).toFixed(1)+' g';
     change(item=>{item.meals[draft.slot]={name,amount,nutrition};},'已保存餐照估算');
     photoDraft=null;
-  },
-  'edit-meal'(data){
-    const name=data.get('name').trim();
-    if(!name){
-      const input=modal.querySelector('[name=name]');
-      input.setCustomValidity('请填写实际吃了什么');
-      input.reportValidity();
-      return false;
-    }
-    change(item=>{item.meals[data.get('slot')]={name,amount:data.get('amount').trim()};},'已保存餐次');
-    go('meals');
   },
 };
 document.addEventListener('click',event=>{

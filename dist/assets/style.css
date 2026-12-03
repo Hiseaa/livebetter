@@ -172,3 +172,10 @@ dialog{width:min(95vw,520px);max-height:90dvh;overflow:auto;border:1px solid var
 .meal-photo-list details[open] summary::after{content:'−'}
 .meal-photo-list details>.fields{margin:0 0 10px}
 .meal-photo-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+
+.meal-action-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.meal-action-grid .meal-action{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:60px;padding:7px}
+.meal-action svg{width:22px;height:22px}
+.manual-meal{min-width:0;margin:0;padding:0;border:0}
+.manual-food-row{grid-template-columns:minmax(0,1fr) minmax(64px,.45fr) auto;align-items:end}
+.manual-food-row>button{min-height:42px;padding:6px}
