@@ -183,3 +183,18 @@ dialog{width:min(95vw,520px);max-height:90dvh;overflow:auto;border:1px solid var
 .meal-action-grid{gap:6px;margin-top:8px}
 .meal-action-grid .meal-action{flex-direction:row;gap:5px;min-height:42px;padding:5px 3px;font-size:.86rem}
 .meal-action-grid .meal-action svg{width:17px;height:17px;flex:none}
+
+.nutrition-overview{margin-bottom:12px}
+.daily-macros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0;text-align:center}
+.daily-macros>div{display:grid;gap:4px;background:#edf5ee;border-radius:10px;padding:8px 3px}
+.daily-macros strong{font-size:1.25rem}.daily-macros small{font-size:.78rem}
+.daily-macros progress{width:90%;height:7px;margin:auto;accent-color:#397252}
+.meal-target{color:var(--muted)}
+.nutrition-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:8px 0}
+.nutrition-week label{display:grid;justify-items:center;gap:4px;font-size:.78rem;padding:6px 0;cursor:pointer}
+.nutrition-week input{margin:0;width:18px;height:18px;accent-color:#397252}
+.nutrition-targets{margin-top:12px;padding:8px 0;border-top:1px solid var(--border)}
+.nutrition-targets summary{font-weight:700;cursor:pointer;padding:5px 0}
+.nutrition-targets summary small{display:block;margin:3px 0;color:var(--muted);font-weight:500}
+.nutrition-target-grid{display:grid;grid-template-columns:minmax(60px,1.2fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center;font-size:.8rem}
+.nutrition-target-grid input{min-width:0;width:100%;min-height:36px;padding:4px;border:1px solid var(--border);border-radius:6px;color:var(--ink);font-size:1rem}
