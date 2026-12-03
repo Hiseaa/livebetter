@@ -139,12 +139,35 @@ function today() {
     '';
 }
 function workout() { return trainingView(); }
-function mealPhotoFields(items) {
-  return items.map(item=>'<fieldset><legend>'+escape(item.name)+'</legend><div class="fields">'+
-    [['grams','份量'],['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']].map(([key,title])=>
-      label(title+' (g)','<input type="number" name="'+key+'" min="0" max="5000" step="0.1" required value="'+Math.round(item[key]*10)/10+'">')
-    ).join('')+'</div></fieldset>').join('');
+const mealMacros = [['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']];
+const mealMeasure = value => Math.round(value*10)/10+' g';
+function mealMacroTiles(items) {
+  return mealMacros.map(([key,title])=>'<div><span>'+title+'</span><strong>'+mealMeasure(items.reduce((sum,item)=>sum+item[key],0))+'</strong></div>').join('');
 }
+function mealPhotoFields(items) {
+  return '<div class="meal-photo-totals" data-meal-totals>'+mealMacroTiles(items)+'</div><div class="meal-photo-list">'+items.map(item=>
+    '<details><summary><strong data-dish-name>'+escape(item.name)+'</strong><span data-dish-grams>'+mealMeasure(item.grams)+'</span></summary>'+
+    '<div class="fields">'+label('菜名','<input name="dishName" maxlength="80" required value="'+escape(item.name)+'">')+
+    '<div class="meal-photo-inputs">'+[['grams','份量'],...mealMacros].map(([key,title])=>
+      label(title+' (g)','<input type="number" name="'+key+'" min="0" max="5000" step="0.1" required value="'+Math.round(item[key]*10)/10+'">')
+    ).join('')+'</div></div></details>').join('')+'</div>';
+}
+modal.addEventListener('input',event=>{
+  const formNode=event.target.closest('[data-form="meal-photo-save"]');
+  if (!formNode) return;
+  const row=event.target.closest('details');
+  if (!row) return;
+  row.querySelector('[data-dish-name]').textContent=row.querySelector('[name=dishName]').value.trim() || '未命名';
+  row.querySelector('[data-dish-grams]').textContent=mealMeasure(Number(row.querySelector('[name=grams]').value));
+  const rows=Array.from(formNode.querySelectorAll('details'));
+  const items=rows.map(item=>Object.fromEntries(mealMacros.map(([key])=>[key,Number(item.querySelector('[name='+key+']').value)])));
+  formNode.querySelector('[data-meal-totals]').innerHTML=mealMacroTiles(items);
+});
+modal.addEventListener('invalid',event=>{
+  if (event.target.form?.dataset.form!=='meal-photo-save') return;
+  const row=event.target.closest('details');
+  if (row) row.open=true;
+},true);
 let photoDraft;
 async function prepareMealPhoto(file) {
   const limit = 4_000_000;
@@ -192,7 +215,7 @@ async function analyzeMealPhoto(event) {
     if (!response.ok) throw new Error(result.error || '分析失败');
     if (!formNode.isConnected || !modal.open || selected!==date) return;
     photoDraft = {slot,date,items:result.items};
-    openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(result.items),'可修改份量和营养值，确认后计入当天。'));
+    openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(result.items),'点开菜品可修改名称、份量和营养值。'));
   } catch(error) {
     status.textContent = error instanceof SyntaxError ? '餐照服务暂不可用' : error.message;
   } finally {
@@ -344,7 +367,14 @@ const forms = {
     const draft=photoDraft;
     if (!draft || draft.date!==selected) return false;
     const fields=Object.fromEntries(['grams','carbs','protein','fat'].map(key=>[key,data.getAll(key).map(Number)]));
-    const nutrition=draft.items.map((item,i)=>({name:item.name,...Object.fromEntries(Object.entries(fields).map(([key,values])=>[key,values[i]]))}));
+    const names=data.getAll('dishName').map(name=>name.trim());
+    if (names.some(name=>!name)) {
+      const input=modal.querySelectorAll('[name=dishName]')[names.indexOf('')];
+      input.setCustomValidity('请输入菜名');
+      input.reportValidity();
+      return false;
+    }
+    const nutrition=draft.items.map((item,i)=>({name:names[i],...Object.fromEntries(Object.entries(fields).map(([key,values])=>[key,values[i]]))}));
     const name=nutrition.map(item=>item.name).join('、').slice(0,80);
     const amount=nutrition.reduce((sum,item)=>sum+item.grams,0).toFixed(1)+' g';
     change(item=>{item.meals[draft.slot]={name,amount,nutrition};},'已保存餐照估算');

@@ -160,3 +160,15 @@ dialog{width:min(95vw,520px);max-height:90dvh;overflow:auto;border:1px solid var
 .muscle-tile {display:grid;padding:8px;border-radius:9px;background:#f0f3f0;color:#233d2a;font-size:.86rem}
 .muscle-tile span {color:inherit}
 .heat-1 {background:#e4f1e2}.heat-2 {background:#cde6ca}.heat-3 {background:#a6d3a5}.heat-4 {background:#477b50;color:#fff}
+
+.meal-photo-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:12px 6px;margin:12px 0;background:#eff6f0;border-radius:12px;text-align:center}
+.meal-photo-totals strong,.meal-photo-totals span{display:block}
+.meal-photo-totals span,.meal-photo-list summary span{color:var(--muted);font-size:.88rem}
+.meal-photo-list details{border-bottom:1px solid var(--border);padding:4px 0}
+.meal-photo-list summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}
+.meal-photo-list summary::-webkit-details-marker{display:none}
+.meal-photo-list summary strong{flex:1;overflow-wrap:anywhere}
+.meal-photo-list summary::after{content:'+';font-weight:bold;min-width:14px;text-align:center}
+.meal-photo-list details[open] summary::after{content:'−'}
+.meal-photo-list details>.fields{margin:0 0 10px}
+.meal-photo-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
