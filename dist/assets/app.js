@@ -133,9 +133,9 @@ function today() {
   return '<section class="hero"><div><p class="overline">'+fmtDate(selected)+'</p><h1>'+intro+'</h1>'+
     btn('快速记录','quick','primary','plus')+'</div><div class="hero-metric"><div class="ring" style="--progress:'+(complete/total*100)+'%"><strong>'+complete+'/'+total+'</strong></div><span>日程已完成</span></div></section>'+
     calendar()+'<div class="section-head"><h2>日程概览</h2><a class="quiet" href="#review">'+icon('chart')+'周回顾</a></div>'+
-    '<div class="cards">'+trainingHomeCard()+
-    '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('bowl','meals')+'饮食</div>'+badge(meals+'/3 餐',meals===3?'done':'')+'</div><div class="mini-list">'+mealPlans.map(plan=>'<div class="line"><span class="ellipsis">'+plan.slot+' · '+escape(current.meals[plan.slot]?.name||plan.name)+'</span>'+badge(current.meals[plan.slot]?'已记':'待确认',current.meals[plan.slot]?'done':'')+'</div>').join('')+'</div><a class="secondary" href="#meals">查看三餐</a></article>'+
-    '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('drop','skin')+'护肤</div>'+badge(skinSteps+'/5 步',skinSteps===5?'done':'')+'</div><div class="mini-list"><div class="line"><span>早间流程</span><strong>'+current.skin.am.length+'/3 步</strong></div><div class="line"><span>晚间流程</span><strong>'+current.skin.pm.length+'/2 步</strong></div></div><a class="secondary" href="#skin">查看护肤步骤</a></article></div>'+
+    '<div class="cards today-cards">'+trainingHomeCard()+
+    '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('bowl','meals')+'饮食</div>'+badge(meals+'/3 餐',meals===3?'done':'')+'</div><div class="mini-list">'+mealPlans.map(plan=>'<div class="line"><span class="ellipsis">'+plan.slot+'</span><span class="ellipsis meal-preview">'+escape(current.meals[plan.slot]?.name||plan.name)+'</span>'+badge(current.meals[plan.slot]?'已记':'待确认',current.meals[plan.slot]?'done':'')+'</div>').join('')+'</div><a class="secondary" href="#meals">'+icon('bowl')+'饮食记录</a></article>'+
+    '<article class="card"><div class="card-heading"><div class="card-name">'+titleIcon('drop','skin')+'护肤</div>'+badge(skinSteps+'/5 步',skinSteps===5?'done':'')+'</div><div class="mini-list"><div class="line"><span>早间流程</span><strong>'+current.skin.am.length+'/3 步</strong></div><div class="line"><span>晚间流程</span><strong>'+current.skin.pm.length+'/2 步</strong></div></div><a class="secondary" href="#skin">'+icon('drop')+'护肤步骤</a></article></div>'+
     '';
 }
 function workout() { return trainingView(); }
@@ -247,6 +247,7 @@ async function analyzeMealPhoto(event) {
     openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(result.items),'点开菜品可修改名称、份量和营养值。'));
   } catch(error) {
     status.textContent = error instanceof SyntaxError ? '餐照服务暂不可用' : error.message;
+    formNode.querySelector('[data-do=edit-meal]').hidden=false;
   } finally {
     submit.disabled = false;
   }
@@ -321,8 +322,10 @@ function nutritionCoefficients(type,profile) {
   const row=Math.round((weight-60)/5), col=Math.round((height-160)/5);
   const tokens=coefficientTables[type][row].split(' ');
   const matchedCol=Math.min(col,tokens.length-1);
+  const difference=160+matchedCol*5-height;
+  if (matchedCol!==col && Math.abs(difference)>=10) return null;
   const token=tokens[matchedCol];
-  return token?{height:160+matchedCol*5,weight:60+row*5,approximate:matchedCol!==col,values:[Number(token.slice(0,2))/10,Number(token.slice(2))/10]}:null;
+  return token?{height:160+matchedCol*5,weight:60+row*5,approximate:matchedCol!==col,difference,values:[Number(token.slice(0,2))/10,Number(token.slice(2))/10]}:null;
 }
 function nutritionSuggestion(profile,method) {
   const {height,weight,age,sex,experience,cardio,activity,deficit,reserve}=profile;
@@ -352,16 +355,22 @@ function dailyNutrition(log,type,config) {
   const metrics=[['热量',dishes.reduce((sum,item)=>sum+foodCalories(item),0),config.energy[type]??caloriesFromMacros(goals),' kcal'],
     ...mealMacros.map(([key,title],i)=>[title,dishes.reduce((sum,item)=>sum+(Number.isFinite(item?.[key])?item[key]:0),0),goals[i],' g'])];
   const missing=Object.values(log).some(meal=>!meal?.nutrition?.length||meal.nutrition.some(item=>!hasMacros(item)));
-  return '<section class="panel nutrition-overview"><div class="line"><h2>每日摄入</h2>'+badge(dayLabels[type],'done')+'</div>'+
-    '<div class="daily-macros nutrition-four">'+metrics.map(([title,actual,goal,unit])=>{
+  return '<section class="panel nutrition-overview" aria-labelledby="daily-nutrition-title">'+
+    '<div class="line"><h2 id="daily-nutrition-title">每日摄入</h2>'+badge(dayLabels[type],'done')+'</div>'+
+    '<div class="daily-macros nutrition-budget">'+metrics.map(([title,actual,goal,unit],index)=>{
       const percent=goal?Math.round(actual/goal*100):null;
       const display=unit===' kcal'?roundCalories:nutritionRound;
-      return '<div><span>'+title+'</span><strong>'+(percent===null?'—':percent+'%')+'</strong><small>'+display(actual)+' / '+display(goal)+unit+'</small>'+(goal?'<small>'+(actual>goal?'超出 ':'剩余 ')+display(Math.abs(goal-actual))+unit+'</small>':'')+
-        (percent===null?'':'<progress max="100" value="'+Math.min(100,percent)+'" aria-label="'+title+'目标进度"></progress>')+'</div>';
+      const over=goal>0 && actual>goal;
+      const amount=goal?display(Math.abs(goal-actual)):display(actual);
+      return '<div class="'+(index===0?'nutrition-energy ':'')+(over?'nutrition-over':'')+'">'+
+        '<span class="nutrition-label">'+title+(index===0&&goal?' · '+(over?'超出':'剩余'):over?' ↑':'')+'</span>'+
+        '<strong>'+amount+'<span class="nutrition-unit">'+unit+'</span></strong>'+
+        '<small aria-label="已记 '+display(actual)+(goal?'，目标 '+display(goal):'')+unit+'">'+display(actual)+(goal?' / '+display(goal):'')+'</small>'+
+        (percent===null?'':'<progress max="100" value="'+Math.min(100,percent)+'" aria-label="'+title+'目标进度 '+percent+'%"></progress>')+'</div>';
     }).join('')+'</div>'+
-    (missing?'<small class="muted">合计仅含已估算食物。</small>':'')+
-    '<div class="actions">'+btn('饮食目标','nutrition-settings','secondary')+btn('训练周历','edit-week','secondary','calendar')+
-    btn('调整当天','training-day-override','secondary')+'</div></section>';
+    (missing?'<p class="nutrition-partial">部分食物待估算，剩余量可能偏高。</p>':'')+
+    '<details class="nutrition-controls"><summary>目标与日型</summary><div class="actions">'+btn('饮食目标','nutrition-settings','secondary')+btn('训练周历','edit-week','secondary','calendar')+
+    btn('调整当天','training-day-override','secondary')+'</div></details></section>';
 }
 function nutritionProfileFields(profile) {
   const select=(name,title,options)=>label(title,'<select name="'+name+'">'+options.map(([value,caption])=>
@@ -416,8 +425,8 @@ function meals() {
   return pageHeading('饮食','')+dailyNutrition(log,type,config)+
     '<div><section class="stack">'+nutritionSlots(selected).map(plan=>{
       const actual = log[plan.slot];
-      return '<article class="panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记录':'待确认',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+(shares[plan.slot]?'<small class="meal-target">'+(plan.slot==='其他'?'预留':'目标')+' · 碳水 '+mealMeasure(config.goals[type][0]*shares[plan.slot][0]/100)+' · 蛋白质 '+mealMeasure(config.goals[type][1]*shares[plan.slot][1]/100)+'</small>':'')+'</div><div class="meal-action-grid">'+
-        [['编辑','edit-meal','<path d="m4 20 1-5L16 4l4 4L9 19Z M14 6l4 4"/>'],['上传','meal-photo','<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-4 3 2 4-5 4 4"/>'],['撤销','remove-meal','<path d="m9 5-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-3"/>']].map(([title,action,shape])=>btn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+shape+'</svg><span>'+title+'</span>',action,'secondary meal-action','','data-slot="'+plan.slot+'"'+(!actual&&action==='remove-meal'?' disabled':''))).join('')+'</div></article>';
+      return '<article class="panel meal-panel"><div class="line"><h2>'+plan.slot+'</h2>'+badge(actual?'已记':'未记',actual?'done':'')+'</div><div class="entry"><strong>'+escape(actual?.name || plan.name)+'</strong><details class="meal-details"><summary>详情</summary><small>'+escape(actual ? actual.amount || '份量未填' : plan.note)+'</small>'+mealPhotoSummary(actual?.nutrition)+(shares[plan.slot]?'<small class="meal-target">'+(plan.slot==='其他'?'预留':'目标')+' · 碳水 '+mealMeasure(config.goals[type][0]*shares[plan.slot][0]/100)+' · 蛋白质 '+mealMeasure(config.goals[type][1]*shares[plan.slot][1]/100)+'</small>':'')+'</details></div><div class="meal-action-grid'+(actual?'':' meal-actions-empty')+'">'+
+        [[actual?'编辑':'记一餐','edit-meal','<path d="m4 20 1-5L16 4l4 4L9 19Z M14 6l4 4"/>'],['上传','meal-photo','<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-4 3 2 4-5 4 4"/>'],['撤销','remove-meal','<path d="m9 5-5 5 5 5M4 10h10a5 5 0 0 1 0 10h-3"/>']].map(([title,action,shape])=>btn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'+shape+'</svg><span>'+title+'</span>',action,(!actual&&action==='edit-meal'?'primary':'secondary')+' meal-action','','data-slot="'+plan.slot+'"')).filter((_,i)=>actual||i!==2).join('')+'</div></article>';
     }).join('')+'</section></div>';
 }
 function skin() {
@@ -457,17 +466,30 @@ function render() {
     if (link.dataset.page===page) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
   });
+  screen.dataset.page = page;
   screen.innerHTML = pages[page]();
 }
 function go(page) {
   if (currentPage()===page) render();
   else location.hash=page;
 }
-let opener;
+let opener, initialMealDraft;
+function mealDraftSnapshot() {
+  const editor=modal.querySelector('[data-form="manual-meal"],[data-form="meal-photo-save"]');
+  return editor ? JSON.stringify([...editor.querySelectorAll('input')].map(input=>[input.name,input.value])) : null;
+}
+function canDiscardMealDraft() {
+  const current=mealDraftSnapshot();
+  return current===null || current===initialMealDraft || confirm('放弃这餐未保存的修改？');
+}
+modal.addEventListener('cancel',event=>{
+  if (!canDiscardMealDraft()) event.preventDefault();
+});
 function openDialog(title,body) {
   modal.setAttribute('aria-labelledby','dialog-title');
   modalContent.innerHTML = '<div class="line"><h2 id="dialog-title">'+title+'</h2>'+
     btn(icon('close'),'close','quiet close','','aria-label="关闭"')+'</div>'+body;
+  initialMealDraft=mealDraftSnapshot();
   if (!modal.open) {
     opener = document.activeElement;
     modal.showModal();
@@ -502,7 +524,7 @@ const actions = {
       editor.elements[type+'-kcal'].value=suggestion.energy[type]===undefined?'':Math.round(suggestion.energy[type]);
     }
     refreshEnergySummary(editor);
-    status.textContent=suggestion.matches?Object.entries(suggestion.matches).map(([type,match])=>dayLabels[type]+' '+match.height+' cm / '+match.weight+' kg · '+match.values.join(' / ')+' g/kg'+(match.approximate?'（邻近身高档）':'')).join('；'):'基础代谢约 '+Math.round(suggestion.bmr)+' kcal，已预填两种日型目标。';
+    status.textContent=suggestion.matches?Object.entries(suggestion.matches).map(([type,match])=>dayLabels[type]+' '+match.height+' cm / '+match.weight+' kg · '+match.values.join(' / ')+' g/kg'+(match.approximate?'（身高相差 '+nutritionRound(Math.abs(match.difference))+' cm）':'')).join('；'):'基础代谢约 '+Math.round(suggestion.bmr)+' kcal，已预填两种日型目标。';
   },
   date() {
     openDialog('选择日期',form('date','<div class="fields">'+label('日期','<input type="date" name="date" value="'+selected+'" required>')+'</div>'));
@@ -527,7 +549,7 @@ const actions = {
     const slot=button.dataset.slot;
     openDialog(slot+' · 上传餐照','<form data-form="meal-photo-upload" data-slot="'+escape(slot)+'"><div class="fields">'+
       label('餐照','<input type="file" name="photo" accept="image/*" required>')+
-      '</div><p role="status">照片将发送给 Google Gemini 分析。</p><button class="primary" type="submit">分析餐照</button></form>');
+      '</div><p role="status">照片将发送给 Google Gemini 分析。</p><div class="actions"><button class="primary" type="submit">分析餐照</button><button type="button" class="secondary" data-do="edit-meal" data-slot="'+escape(slot)+'" hidden>手动记这餐</button></div></form>');
   },
   'edit-meal'(button) {
     const slot=button.dataset.slot;
@@ -594,7 +616,7 @@ const actions = {
     });
     screen.querySelector('[data-step="'+index+'"]')?.focus();
   },
-  close:closeDialog,
+  close(){if (canDiscardMealDraft()) closeDialog();},
 };
 modal.addEventListener('input',event=>{
   if (!['name','grams'].includes(event.target.name)) return;

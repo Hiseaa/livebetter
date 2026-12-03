@@ -67,6 +67,10 @@ function plannedExercises(index) {
   return ordered.filter(name=>chosen.includes(name)).map(name=>saved.find(row=>row.name===name)||catalog.find(row=>row.name===name));
 }
 function firstDayOfTrainingWeek(value) {return week(value)[0];}
+function weekPlanEffectiveDate(today,prefs) {
+  const history=repairFirstTrainingWeek(prefs.weekHistory);
+  return history&&Object.keys(history).some(date=>date!=='0000-00-00') ? today : firstDayOfTrainingWeek(today);
+}
 function repairFirstTrainingWeek(history) {
   if (!history || history['0000-00-00']?.length!==0) return history;
   const first=Object.keys(history).filter(date=>date!=='0000-00-00').sort()[0];
@@ -204,9 +208,12 @@ const trainingToolActions = {
       label('当天安排','<select name="type">'+options.map(([value,title])=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+title+'</option>').join('')+'</select>')+'</div>'));
   },
   'edit-week'() {
+    const today=isoNow();
+    const effective=weekPlanEffectiveDate(today,trainingPrefs);
+    const scope=(selected<effective?'当前查看的是较早日期。':'')+'保存后从 '+fmtDate(effective)+' 生效。';
     openDialog('每周安排',form('week-plan','<div class="fields">'+weekNames.map((name,index)=>
       label('周'+name,'<select name="day'+index+'">'+[['','未安排'],['strength','无氧'],['cardio','有氧'],['rest','休息']].map(([value,title])=>
-        '<option value="'+value+'" '+((trainingPrefs.week?.[index]||'')===value?'selected':'')+'>'+title+'</option>').join('')+'</select>')).join('')+'</div>'));
+        '<option value="'+value+'" '+((trainingPrefs.week?.[index]||'')===value?'selected':'')+'>'+title+'</option>').join('')+'</select>')).join('')+'</div>',scope));
   },
   'gym-mode'(button) {gymMode=button.dataset.mode==='focus';render();},
   'gym-move'(button) {gymCursor+=Number(button.dataset.delta);render();},
@@ -305,7 +312,7 @@ const trainingToolForms={
       const week=weekNames.map((_,i)=>data.get('day'+i));
       const today=isoNow();
       const history=repairFirstTrainingWeek(prefs.weekHistory);
-      const effective=history||prefs.week?.length?today:firstDayOfTrainingWeek(today);
+      const effective=weekPlanEffectiveDate(today,prefs);
       prefs.weekHistory={...(history||(prefs.week?.length?{'0000-00-00':prefs.week}:{})),[effective]:week};
       prefs.week=week;
     });
