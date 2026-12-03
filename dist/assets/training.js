@@ -41,15 +41,30 @@ function catalogue(index) {
 function legacyMuscle(name) {
   return {'高位下拉':'背','低位划船':'背','腿伸展':'股四头肌','哑铃卧推':'胸'}[name] || '未分类';
 }
+function stableTrainingSets(sets) {
+  const reserved=new Set(sets.map(set=>set?.id).filter(id=>typeof id==='string' && id.length));
+  const used=new Set();
+  return sets.map((set,index)=>{
+    if (!set || typeof set!=='object') return set;
+    if (typeof set.id==='string' && /^[a-zA-Z0-9-]{1,80}$/.test(set.id) && !used.has(set.id)) {
+      used.add(set.id);
+      return set;
+    }
+    let id='legacy-set-'+(index+1);
+    while (reserved.has(id)||used.has(id)) id+='-1';
+    used.add(id);
+    return {...set,id};
+  });
+}
 function sessionsFor(value) {
   const item = day(value);
-  if (Array.isArray(item.training)) return item.training;
+  if (Array.isArray(item.training)) return item.training.map(session=>({...session,sets:stableTrainingSets(session.sets)}));
   const old = item.workout;
   if (!old) return [];
   return [{
     id:'legacy-'+value, date:value, type:'mixed', name:'爬坡＋力量', done:old.done, rotation:false,
     exercises:[...new Set(old.sets.map(set=>set.exercise))].map(name=>({name,group:'旧版记录',muscle:legacyMuscle(name)})),
-    sets:old.sets.map(set=>({...set,phase:'work'})), segments:old.cardio?[{id:'legacy-cardio', minutes:old.cardio}]:[],
+    sets:stableTrainingSets(old.sets).map(set=>({...set,phase:'work'})), segments:old.cardio?[{id:'legacy-cardio', minutes:old.cardio}]:[],
   }];
 }
 function allTraining() {

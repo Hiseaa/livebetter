@@ -66,10 +66,18 @@ function plannedExercises(index) {
   const ordered = [...saved.map(row=>row.name),...chosen.filter(name=>!saved.some(row=>row.name===name))];
   return ordered.filter(name=>chosen.includes(name)).map(name=>saved.find(row=>row.name===name)||catalog.find(row=>row.name===name));
 }
+function firstDayOfTrainingWeek(value) {return week(value)[0];}
+function repairFirstTrainingWeek(history) {
+  if (!history || history['0000-00-00']?.length!==0) return history;
+  const first=Object.keys(history).filter(date=>date!=='0000-00-00').sort()[0];
+  if (!first) return history;
+  const monday=week(first)[0];
+  return {...history,[monday]:history[monday]||history[first]};
+}
 function trainingDayType(date) {
-  const history=trainingPrefs.weekHistory;
+  const history=repairFirstTrainingWeek(trainingPrefs.weekHistory);
   const version=history&&Object.keys(history).filter(day=>day<=date).sort().at(-1);
-  const week=version?history[version]:trainingPrefs.week;
+  const week=version?history[version]:history?[]:trainingPrefs.week;
   return trainingPrefs.dayOverrides?.[date] || week?.[(parseDate(date).getDay()+6)%7] || '';
 }
 function trainingPlanLabel(date) {
@@ -160,10 +168,10 @@ function validateBackup(payload) {
   if(prefs.notes && (!validObject(prefs.notes)||!Object.values(prefs.notes).every(textValue))) return false;
   return Object.entries(payload.records).every(([date,item])=>
     /^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(parseDate(date).valueOf())&&dateKey(parseDate(date))===date&&validObject(item)&&
-    validObject(item.meals)&&Object.entries(item.meals).every(([slot,meal])=>mealPlans.some(plan=>plan.slot===slot)&&validObject(meal)&&textValue(meal.name)&&textValue(meal.amount))&&
+    validObject(item.meals)&&Object.entries(item.meals).every(([slot,meal])=>allMealPlans.some(plan=>plan.slot===slot)&&validObject(meal)&&textValue(meal.name)&&textValue(meal.amount))&&
     validObject(item.skin)&&['am','pm'].every(period=>Array.isArray(item.skin[period])&&new Set(item.skin[period]).size===item.skin[period].length&&item.skin[period].every(index=>Number.isInteger(index)&&index>=0&&index<routines[period].length))&&
-    (item.training==null||(Array.isArray(item.training)&&item.training.every(session=>validSession(session,date))&&new Set(item.training.map(session=>session.id)).size===item.training.length))&&
-    (item.workout==null||(validObject(item.workout)&&typeof item.workout.done==='boolean'&&validNumber(item.workout.cardio,0,300)&&Array.isArray(item.workout.sets)&&item.workout.sets.every(validSet))));
+    (item.training==null||(Array.isArray(item.training)&&item.training.every(session=>Array.isArray(session?.sets)&&validSession({...session,sets:stableTrainingSets(session.sets)},date))&&new Set(item.training.map(session=>session.id)).size===item.training.length))&&
+    (item.workout==null||(validObject(item.workout)&&typeof item.workout.done==='boolean'&&validNumber(item.workout.cardio,0,300)&&Array.isArray(item.workout.sets)&&stableTrainingSets(item.workout.sets).every(validSet))));
 }
 let backupCandidate;
 const trainingToolActions = {
@@ -295,7 +303,10 @@ const trainingToolForms={
   'week-plan'(data) {
     return applyPrefs(prefs=>{
       const week=weekNames.map((_,i)=>data.get('day'+i));
-      prefs.weekHistory={...(prefs.weekHistory||{'0000-00-00':prefs.week||[]}),[isoNow()]:week};
+      const today=isoNow();
+      const history=repairFirstTrainingWeek(prefs.weekHistory);
+      const effective=history||prefs.week?.length?today:firstDayOfTrainingWeek(today);
+      prefs.weekHistory={...(history||(prefs.week?.length?{'0000-00-00':prefs.week}:{})),[effective]:week};
       prefs.week=week;
     });
   },

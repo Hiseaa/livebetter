@@ -43,53 +43,6 @@ try { records = JSON.parse(localStorage.getItem(key) || '{}') || {}; }
 catch { savingAvailable = false; }
 if (typeof records !== 'object' || Array.isArray(records)) records = {};
 
-function correctMilletRiceRecord() {
-  const marker = key + ':millet-rice-correction';
-  try {
-    if (localStorage.getItem(marker)) return;
-    const meals = Object.values(records).flatMap(day=>Object.values(day?.meals || {}));
-    const matches = meals.filter(meal=>Array.isArray(meal?.nutrition) &&
-      meal.nutrition.some(item=>item?.name?.trim()==='金包银炒饭'));
-    if (matches.length!==1) return;
-    const [meal] = matches;
-    const dishes = meal.nutrition.filter(item=>item?.name?.trim()==='金包银炒饭');
-    if (dishes.length!==1) return;
-    Object.assign(dishes[0],{name:'小米杂粮饭',grams:150,carbs:38.9,protein:4.7,fat:1});
-    meal.name = meal.nutrition.map(item=>item.name).join('、').slice(0,80);
-    meal.amount = meal.nutrition.reduce((sum,item)=>sum+item.grams,0).toFixed(1)+' g';
-    localStorage.setItem(key,JSON.stringify(records));
-    localStorage.setItem(marker,'1');
-  } catch { /* Local storage may be unavailable. */ }
-}
-correctMilletRiceRecord();
-
-function addDecember3Breakfast() {
-  const date = '2026-12-03';
-  const marker = key + ':breakfast-restored:' + date;
-  try {
-    if (localStorage.getItem(marker)) return;
-    const nutrition = [
-      {name:'脱脂牛奶（300 ml）',grams:309,carbs:15.3,protein:10.4,fat:0.2},
-      {name:'干燕麦',grams:40,carbs:27.1,protein:5.3,fat:2.6},
-      {name:'蓝莓',grams:50,carbs:7.3,protein:0.4,fat:0.2},
-      {name:'茶叶蛋（1 个）',grams:50,carbs:0.6,protein:6.3,fat:5.3},
-    ];
-    const current = records[date] || {workout:null,meals:{},skin:{am:[],pm:[]}};
-    if (current.meals?.[mealPlans[0].slot]) {
-      localStorage.setItem(marker,'1');
-      return;
-    }
-    const meal = {name:'脱脂牛奶、燕麦、蓝莓、茶叶蛋',amount:'300 ml · 40 g · 50 g · 1 个',nutrition};
-    const updated = {...current,meals:{...current.meals,[mealPlans[0].slot]:meal}};
-    localStorage.setItem(key,JSON.stringify({...records,[date]:updated}));
-    records[date] = updated;
-    localStorage.setItem(marker,'1');
-  } catch { /* Local storage may be unavailable. */ }
-}
-addDecember3Breakfast();
-
-
-
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth()+1, date.getDate()]
     .map((part,index)=>String(part).padStart(index ? 2 : 4,'0')).join('-');
@@ -189,7 +142,7 @@ function workout() { return trainingView(); }
 const mealMacros = [['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']];
 const mealMeasure = value => Math.round(value*10)/10+' g';
 function mealMacroTiles(items) {
-  return mealMacros.map(([key,title])=>'<div><span>'+title+'</span><strong>'+mealMeasure(items.reduce((sum,item)=>sum+item[key],0))+'</strong></div>').join('');
+  return '<div><span>热量</span><strong>'+roundCalories(items.reduce((sum,item)=>sum+foodCalories(item),0))+' kcal</strong></div>'+mealMacros.map(([key,title])=>'<div><span>'+title+'</span><strong>'+mealMeasure(items.reduce((sum,item)=>sum+item[key],0))+'</strong></div>').join('');
 }
 function mealPhotoFields(items) {
   return '<div class="meal-photo-totals" data-meal-totals>'+mealMacroTiles(items)+'</div><div class="meal-photo-list">'+items.map(item=>
@@ -201,13 +154,42 @@ function mealPhotoFields(items) {
 }
 modal.addEventListener('input',event=>{
   const formNode=event.target.closest('[data-form="meal-photo-save"]');
-  if (!formNode) return;
+  if (!formNode || !photoDraft) return;
   const row=event.target.closest('details');
   if (!row) return;
   row.querySelector('[data-dish-name]').textContent=row.querySelector('[name=dishName]').value.trim() || '未命名';
   row.querySelector('[data-dish-grams]').textContent=mealMeasure(Number(row.querySelector('[name=grams]').value));
+  const index=[...formNode.querySelectorAll('details')].indexOf(row);
+  const kcal=row.querySelector('[name=kcal]');
+  if (event.target.name==='grams') {
+    const baseline=photoDraft.portions[index];
+    const factor=Number(event.target.value)/baseline.grams;
+    if (baseline.grams>0 && Number.isFinite(factor)) {
+      for (const [key] of mealMacros) row.querySelector('[name='+key+']').value=nutritionRound(baseline[key]*factor);
+      kcal.value=baseline.kcal===''?'':roundCalories(Number(baseline.kcal)*factor);
+    } else kcal.value='';
+  } else if (mealMacros.some(([key])=>key===event.target.name)) {
+    kcal.value='';
+    const portion=photoDraft.portions[index];
+    portion.grams=Number(row.querySelector('[name=grams]').value);
+    if (portion.grams>0) for (const [key] of mealMacros) portion[key]=Number(row.querySelector('[name='+key+']').value);
+    else Object.assign(portion,photoDraft.items[index]);
+    portion.kcal='';
+  } else if (event.target.name==='kcal') {
+    const portion=photoDraft.portions[index];
+    const grams=Number(row.querySelector('[name=grams]').value);
+    if (grams>0) {
+      portion.grams=grams;
+      for (const [key] of mealMacros) portion[key]=Number(row.querySelector('[name='+key+']').value);
+      portion.kcal=kcal.value;
+    }
+  }
   const rows=Array.from(formNode.querySelectorAll('details'));
-  const items=rows.map(item=>Object.fromEntries(mealMacros.map(([key])=>[key,Number(item.querySelector('[name='+key+']').value)])));
+  const items=rows.map(item=>{
+    const macros=Object.fromEntries(mealMacros.map(([key])=>[key,Number(item.querySelector('[name='+key+']').value)]));
+    const value=item.querySelector('[name=kcal]').value;
+    return value===''?macros:{...macros,kcal:Number(value)};
+  });
   formNode.querySelector('[data-meal-totals]').innerHTML=mealMacroTiles(items);
 });
 modal.addEventListener('invalid',event=>{
@@ -261,7 +243,7 @@ async function analyzeMealPhoto(event) {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '分析失败');
     if (!formNode.isConnected || !modal.open || selected!==date) return;
-    photoDraft = {slot,date,items:result.items};
+    photoDraft = {slot,date,items:result.items,portions:result.items.map(item=>({...item,kcal:Number.isFinite(item.kcal)?roundCalories(item.kcal):''}))};
     openDialog(slot+' · 餐照估算',form('meal-photo-save',mealPhotoFields(result.items),'点开菜品可修改名称、份量和营养值。'));
   } catch(error) {
     status.textContent = error instanceof SyntaxError ? '餐照服务暂不可用' : error.message;
@@ -271,9 +253,14 @@ async function analyzeMealPhoto(event) {
 }
 function mealPhotoSummary(items) {
   if (!items?.length) return '';
-  return '<small>'+Math.round(items.reduce((sum,item)=>sum+foodCalories(item),0))+' kcal · '+[['carbs','碳水'],['protein','蛋白质'],['fat','脂肪']].map(([key,title])=>
-    title+' '+Math.round(items.reduce((total,item)=>total+item[key],0)*10)/10+' g'
-  ).join(' · ')+' · 估算</small>';
+  const known=items.filter(hasMacros);
+  const calories=items.filter(item=>hasMacros(item)||Number.isFinite(item.kcal));
+  const summary=[
+    ...(calories.length?[roundCalories(calories.reduce((sum,item)=>sum+foodCalories(item),0))+' kcal']:[]),
+    ...(known.length?mealMacros.map(([key,title])=>title+' '+mealMeasure(known.reduce((sum,item)=>sum+item[key],0))):[]),
+    known.length<items.length?'部分营养待估算':'估算',
+  ];
+  return '<small>'+summary.join(' · ')+'</small>';
 }
 document.addEventListener('submit',analyzeMealPhoto);
 const mealPlanKey = key+':nutrition-schedule';
@@ -303,6 +290,8 @@ const coefficientTables = {
 const caloriesFromMacros = ([carbs,protein,fat])=>carbs*4+protein*4+fat*9;
 const foodCalories = item=>Number.isFinite(item.kcal)?item.kcal:caloriesFromMacros([item.carbs||0,item.protein||0,item.fat||0]);
 const nutritionRound = value=>Math.round((value+Number.EPSILON)*10)/10;
+const roundCalories = value=>Math.round(Number(value.toFixed(8)));
+const hasMacros = item=>mealMacros.every(([key])=>Number.isFinite(item?.[key]));
 const defaultProfile={height:173.5,weight:71,age:27,sex:'male',experience:'beginner',cardio:0,activity:0.7,deficit:20,reserve:20};
 let nutritionState={profile:defaultProfile,history:{'0000-00-00':{goals:structuredClone(presets),energy:{},shares:structuredClone(mealShares)}}};
 try {
@@ -330,8 +319,10 @@ function nutritionCoefficients(type,profile) {
   const {height,weight,sex}=profile;
   if (sex!=='male'||height<160||height>190||weight<60||weight>130) return null;
   const row=Math.round((weight-60)/5), col=Math.round((height-160)/5);
-  const token=coefficientTables[type][row].split(' ')[col];
-  return token?{height:160+col*5,weight:60+row*5,values:[Number(token.slice(0,2))/10,Number(token.slice(2))/10]}:null;
+  const tokens=coefficientTables[type][row].split(' ');
+  const matchedCol=Math.min(col,tokens.length-1);
+  const token=tokens[matchedCol];
+  return token?{height:160+matchedCol*5,weight:60+row*5,approximate:matchedCol!==col,values:[Number(token.slice(0,2))/10,Number(token.slice(2))/10]}:null;
 }
 function nutritionSuggestion(profile,method) {
   const {height,weight,age,sex,experience,cardio,activity,deficit,reserve}=profile;
@@ -360,12 +351,12 @@ function dailyNutrition(log,type,config) {
   const dishes=Object.values(log).flatMap(meal=>Array.isArray(meal?.nutrition)?meal.nutrition:[]);
   const metrics=[['热量',dishes.reduce((sum,item)=>sum+foodCalories(item),0),config.energy[type]??caloriesFromMacros(goals),' kcal'],
     ...mealMacros.map(([key,title],i)=>[title,dishes.reduce((sum,item)=>sum+(Number.isFinite(item?.[key])?item[key]:0),0),goals[i],' g'])];
-  const missing=Object.values(log).some(meal=>!meal?.nutrition?.length);
+  const missing=Object.values(log).some(meal=>!meal?.nutrition?.length||meal.nutrition.some(item=>!hasMacros(item)));
   return '<section class="panel nutrition-overview"><div class="line"><h2>每日摄入</h2>'+badge(dayLabels[type],'done')+'</div>'+
     '<div class="daily-macros nutrition-four">'+metrics.map(([title,actual,goal,unit])=>{
       const percent=goal?Math.round(actual/goal*100):null;
-      const display=unit===' kcal'?Math.round:nutritionRound;
-      return '<div><span>'+title+'</span><strong>'+(percent===null?'—':percent+'%')+'</strong><small>'+display(actual)+' / '+display(goal)+unit+'</small>'+
+      const display=unit===' kcal'?roundCalories:nutritionRound;
+      return '<div><span>'+title+'</span><strong>'+(percent===null?'—':percent+'%')+'</strong><small>'+display(actual)+' / '+display(goal)+unit+'</small>'+(goal?'<small>'+(actual>goal?'超出 ':'剩余 ')+display(Math.abs(goal-actual))+unit+'</small>':'')+
         (percent===null?'':'<progress max="100" value="'+Math.min(100,percent)+'" aria-label="'+title+'目标进度"></progress>')+'</div>';
     }).join('')+'</div>'+
     (missing?'<small class="muted">合计仅含已估算食物。</small>':'')+
@@ -511,7 +502,7 @@ const actions = {
       editor.elements[type+'-kcal'].value=suggestion.energy[type]===undefined?'':Math.round(suggestion.energy[type]);
     }
     refreshEnergySummary(editor);
-    status.textContent=suggestion.matches?Object.entries(suggestion.matches).map(([type,match])=>dayLabels[type]+' '+match.height+' cm / '+match.weight+' kg · '+match.values.join(' / ')+' g/kg').join('；'):'基础代谢约 '+Math.round(suggestion.bmr)+' kcal，已预填两种日型目标。';
+    status.textContent=suggestion.matches?Object.entries(suggestion.matches).map(([type,match])=>dayLabels[type]+' '+match.height+' cm / '+match.weight+' kg · '+match.values.join(' / ')+' g/kg'+(match.approximate?'（邻近身高档）':'')).join('；'):'基础代谢约 '+Math.round(suggestion.bmr)+' kcal，已预填两种日型目标。';
   },
   date() {
     openDialog('选择日期',form('date','<div class="fields">'+label('日期','<input type="date" name="date" value="'+selected+'" required>')+'</div>'));
@@ -545,7 +536,7 @@ const actions = {
     const weight=meal?.amount?.match(/^([0-9.]+) *g$/i);
     const items=meal?.nutrition?.length?meal.nutrition:[{name:meal?.name,grams:weight?Number(weight[1]):undefined}];
     openDialog(slot+' · 编辑','<form data-form="manual-meal" data-slot="'+escape(slot)+'"><fieldset class="manual-meal"><div data-food-rows>'+items.map(manualFoodRow).join('')+
-      '</div><div class="actions">'+btn('添加食物','add-food','secondary')+btn('导入昨天','import-yesterday-meal','secondary')+'<button type="submit" class="primary">估算并保存</button></div></fieldset><p role="status"></p></form>');
+      '</div><div class="actions">'+btn('添加食物','add-food','secondary')+btn('导入昨天','import-yesterday-meal','secondary')+'<button type="submit" class="primary">估算并保存</button><button type="submit" value="without-estimate" class="secondary" hidden>仅保存名称与克数</button></div></fieldset><p role="status"></p></form>');
   },
   'import-yesterday-meal'(button) {
     const editor=button.form;
@@ -556,8 +547,16 @@ const actions = {
     if (!previous) {status.textContent='昨天这个餐次没有记录';return;}
     const weight=previous.amount?.match(/^([0-9.]+) *g$/i);
     const items=previous.nutrition?.length ? previous.nutrition : [{name:previous.name,grams:weight?Number(weight[1]):undefined}];
-    editor.importedNutrition=previous.nutrition || [];
-    editor.querySelector('[data-food-rows]').innerHTML=items.map(manualFoodRow).join('');
+    const rows=editor.querySelector('[data-food-rows]');
+    if (rows.children.length+items.length>15 && !confirm('合计超过 15 项，是否替换当前草稿？')) return;
+    const append=rows.children.length+items.length<=15 &&
+      [...rows.querySelectorAll('input')].some(input=>input.value) &&
+      confirm('追加昨天的食物？点取消可选择替换。');
+    const empty=![...rows.querySelectorAll('input')].some(input=>input.value);
+    if (!append && !empty && rows.children.length+items.length<=15 && !confirm('是否改为替换当前草稿？')) return;
+    editor.importedNutrition=[...(append?(editor.importedNutrition||day().meals[editor.dataset.slot]?.nutrition||[]):[]),...(previous.nutrition||[])];
+    if (append) rows.insertAdjacentHTML('beforeend',items.map(manualFoodRow).join(''));
+    else rows.innerHTML=items.map(manualFoodRow).join('');
     status.textContent='已带入昨天的记录，保存后生效';
   },
   'add-food'(button) {
@@ -619,10 +618,10 @@ document.addEventListener('submit',async event=>{
   if (names.some(name=>!name)) {status.textContent='请输入食物名称';return;}
   const original=formNode.importedNutrition ?? day().meals[slot]?.nutrition ?? [];
   const nutrition=names.map((name,i)=>({...original.find(item=>item.name===name && Math.round(item.grams*10)/10===grams[i]),name,grams:grams[i]}));
-  const pending=nutrition.filter(item=>item.carbs===undefined);
+  const pending=nutrition.filter(item=>!hasMacros(item));
   fieldset.disabled=true;
   try {
-    if (pending.length) {
+    if (pending.length && event.submitter?.value!=='without-estimate') {
       status.textContent='正在估算…';
       const response=await fetch('/api/meal-items',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(pending)});
       const result=await response.json();
@@ -639,6 +638,7 @@ document.addEventListener('submit',async event=>{
     closeDialog();
   } catch(error) {
     status.textContent=error instanceof SyntaxError?'估算服务暂不可用':error.message;
+    formNode.querySelector('[value=without-estimate]').hidden=false;
   } finally {fieldset.disabled=false;}
 });
 
